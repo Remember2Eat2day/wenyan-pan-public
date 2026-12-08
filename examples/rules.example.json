@@ -1,0 +1,83 @@
+{
+  "notes": "本次阅卷总体说明（对所有题目生效）：意思对就算对；错别字按各题的扣分条件扣分；只写结论没写理由的最多得一半分。",
+  "confidenceThreshold": 0.75,
+  "rounding": 0.5,
+  "questions": [
+    {
+      "id": "Q1",
+      "label": "填空题（默写）",
+      "type": "exact",
+      "points": 4,
+      "standard": "会当凌绝顶，一览众山小",
+      "caseSensitive": false,
+      "allowContains": false,
+      "rubric": {
+        "text": "扣分条件：\n  - 出现一处错别字或漏字，扣 1 分\n说明：标点符号不同不算错。"
+      }
+    },
+    {
+      "id": "Q2",
+      "label": "单选题",
+      "type": "exact",
+      "points": 3,
+      "standard": "B",
+      "caseSensitive": false
+    },
+    {
+      "id": "Q3",
+      "label": "计算题（数值，含容差）",
+      "type": "numeric",
+      "points": 6,
+      "standard": "12.5",
+      "tolerance": 0.1,
+      "toleranceType": "abs",
+      "unit": "平方厘米"
+    },
+    {
+      "id": "Q4",
+      "label": "多空题（两空，部分给分）",
+      "type": "multi",
+      "points": 5,
+      "standard": "光合作用|氧气",
+      "separator": "|",
+      "splitOnSemicolon": true,
+      "ignoreOrder": false,
+      "partialCredit": true
+    },
+    {
+      "id": "Q5",
+      "label": "简答题（AI 智能判分）",
+      "type": "ai",
+      "points": 8,
+      "standard": "光合作用把光能转化为化学能，制造有机物并释放氧气，是生态系统物质循环和能量流动的基础。",
+      "rubric": {
+        "text": "评分维度：\n  - 知识准确（4 分）：需写出光能转化为化学能\n  - 要点齐全（3 分）：需说明制造有机物并释放氧气\n  - 表达规范（1 分）：语句通顺、用词准确\n得分点：\n  - 光能转化为化学能（3 分）\n  - 制造有机物（2 分）\n  - 释放氧气（1 分）\n扣分条件：\n  - 出现科学性错误，每处扣 2 分\n  - 要点缺失，每个扣 1 分\n说明：与标准答案表述不同但科学含义一致的，应给满分。"
+      }
+    },
+    {
+      "id": "Q6",
+      "label": "关键词题",
+      "type": "keyword",
+      "points": 4,
+      "standard": "",
+      "keywords": ["细胞壁", "液泡", "叶绿体"],
+      "keywordPoints": 1.5,
+      "allOrNothing": false
+    },
+    {
+      "id": "Q7",
+      "label": "判断题（写法匹配）",
+      "type": "regex",
+      "points": 2,
+      "standard": "",
+      "regex": "^(正确|对|√|是)"
+    },
+    {
+      "id": "Q8",
+      "label": "待人工判分题",
+      "type": "manual",
+      "points": 4,
+      "standard": "由阅卷人现场判定"
+    }
+  ]
+}
