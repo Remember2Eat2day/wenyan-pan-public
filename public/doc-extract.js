@@ -237,7 +237,7 @@
     return { name, ext, text: clipped, chars: clipped.length };
   }
 
-  const api = { extractDocumentText, docXmlToText, zipEntries, SUPPORT_HINT, MAX_TEXT };
+  const api = { extractDocumentText, docXmlToText, zipEntries, zipReadByName, SUPPORT_HINT, MAX_TEXT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.DocExtract = api;
 })(typeof window !== 'undefined' ? window : globalThis);
