@@ -131,3 +131,31 @@ test('single request returns region transcripts and grades, strict records two r
     if(strict)assert.deepEqual(res.results[0].assessments.map(a=>a.score),[4,3]);
   }
 });
+
+test('500 archived corrections remain distinct, including the last sheet',()=>{
+  const src=Object.fromEntries(Array.from({length:500},(_,i)=>['sheet:'+i+':1',{'16':{score:i/100,note:'教师'}}]));
+  const saved=app.normalizeCorrections(src);
+  assert.equal(Object.keys(saved).length,500);
+  assert.equal(saved['sheet:499:1']['16'].score,4.99);
+});
+test('selected template and explicitly cleared group never implicitly supply answer boxes',()=>{
+  app.window.AnnotatorCore=require('../public/annotator');
+  const old=state.annotate;
+  try {
+    const g={id:'isolated',files:[{id:'isolated',name:'other.jpg'}]};
+    state.templates=[{id:'t',regions:[{qid:'17',page:1,x:.1,y:.1,w:.5,h:.3}]}];
+    state.annotate={byGroup:{},templateId:'t',templateBinding:null,templateBindings:{}};
+    assert.equal(app.regionsForGroup(g).length,0);
+    state.annotate.templateBinding=state.templates[0];
+    assert.equal(app.regionsForGroup(g).length,1);
+    state.annotate.byGroup[app.annoKeyOf(g)]={};
+    assert.equal(app.regionsForGroup(g).length,0);
+  } finally {state.annotate=old}
+});
+test('cached regrade: no OCR and no previous score reused',async()=>{
+ calls=[];responses=[{results:[{qid:q.id,score:2}]}];
+ const sheet={id:'s',regions:[{qid:q.id,dataUrl:img}],cachedItems:[{...ans,aiScore:6}]};
+ const r=await analyzeSheet({sheet,channel:{channel:'custom'},grading:{questions:[{...q}]}});
+ assert.equal(r.total,2);
+ assert.equal(calls.length,1);assert.equal(r.recognitionEngine,'cached');
+});

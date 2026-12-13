@@ -70,19 +70,13 @@
     });
     const files = (Array.isArray(state.files) ? state.files : []).map((f) => ({
       id: f.id, sheetId:f.sheetId || f.id, sha256:f.sha256 || "",
-      revisions:clone(f.revisions || []), lastFailure:f.lastFailure || "",
+      omrFailure:f.omrFailure||'',rosterIdentity:clone(f.rosterIdentity||null), locked:!!f.locked, fromTemplate:!!f.fromTemplate, revisions:clone(f.revisions || []), lastFailure:f.lastFailure || "",
       name: f.name,
       size: Number(f.size) || 0,
       status: f.status,
       error: clone(f.error),
       logs: clone(f.logs) || [],
       continuation: !!f.continuation,
-      columnCount: Number(f.columnCount) || 1,
-      columnConfidence: Number(f.columnConfidence) || 0,
-      columnReason: String(f.columnReason || ''),
-      // 分栏图是 base64 dataURL，写进 manifest 会让清单膨胀几十 MB；
-      // 恢复任务时一律用原图重新 processImage 重建，无需持久化图片本身。
-      columnImageCount: Array.isArray(f.columnImages) ? f.columnImages.length : 0,
       width: Number(f.width) || 0,
       height: Number(f.height) || 0,
       rotation: ((Number(f.rotation) || 0) % 360 + 360) % 360,
@@ -131,6 +125,7 @@
       // 阅卷续跑进度（1.1.0）：暂停/重启后据此继续，不从第一份重来。
       runResume: (state.runResume && typeof state.runResume === 'object') ? clone(state.runResume) : null,
       snapshot: {
+        roster: clone(state.roster||[]),
         grading: clone(state.grading),
         reference: clone(state.reference),
         image: clone(state.image),

@@ -218,11 +218,11 @@ const findCall = (kw) => calls.filter((c) => c.text.indexOf(kw) >= 0);
 
   calls.length = 0;
   await analyzeSheet({
-    sheet: pageSheet(), channel: channel(port, { passMode: 'single' }),
+    sheet: regionSheet(), channel: channel(port, { passMode: 'single' }),
     grading: grading('化学', '高中'), logger: () => {}
   });
   await t('单次调用模式同时带识别红线与判分口径', () => {
-    const c = findCall('请识别这张答题卡图片中的作答');
+    const c = findCall('判分结果单独放入 grades');
     assert.ok(c.length >= 1, '没抓到单次调用请求');
     assert.ok(c[0].text.indexOf(SCOPE) >= 0, '单次模式缺少学科行');
     assert.ok(c[0].text.indexOf('严禁据此补全、推断、纠正或扩写') >= 0, '单次模式缺少识别红线');
@@ -230,7 +230,7 @@ const findCall = (kw) => calls.filter((c) => c.text.indexOf(kw) >= 0);
   });
 
   calls.length = 0;
-  await analyzeSheet({ sheet: pageSheet(), channel: channel(port), grading: grading('', ''), logger: () => {} });
+  await analyzeSheet({ sheet: regionSheet(), channel: channel(port), grading: grading('', ''), logger: () => {} });
   await t('未选学科/学段时整条链路不出现语境行（与旧版一致）', () => {
     assert.ok(calls.length >= 1, '应有请求发生');
     calls.forEach((c) => assert.ok(c.allText.indexOf('【本卷范围】') < 0, '未选择时不得注入学科行'));

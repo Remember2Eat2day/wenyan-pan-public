@@ -141,7 +141,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const origEnsure = window.ensureMaterialized;
     const origDestroy = window.destroyAllPdfDocs;
     let destroyed = 0;
-    window.ensureMaterialized = async function(f){ f.sourceFile = { name: f.name, size: 123 }; f.dataUrl = 'data:image/jpeg;base64,AA'; f.thumb='t'; f.columnImages=[1]; return f; };
+    window.ensureMaterialized = async function(f){ f.sourceFile = { name: f.name, size: 123 }; f.dataUrl = 'data:image/jpeg;base64,AA'; f.thumb='t'; f._srcInfo={}; return f; };
     window.destroyAllPdfDocs = function(){ destroyed++; };
     try {
       const a = { id:'A', name:'第1页.jpg', _pdfRef:{docKey:'pdf-1',pageNo:1,baseName:'x'}, pdfOriginalFile:{}, pdfPage:1, pdfSourceName:'a.pdf', pdfSourceArchiveName:'_source.pdf', dataUrl:'', thumb:'', columnImages:[] };
@@ -151,7 +151,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       return {
         n, destroyed,
         a: { ref:a._pdfRef, orig:a.pdfOriginalFile, src:a.pdfSourceName, arc:a.pdfSourceArchiveName, baked:a._bakedStandalone, hasSource:!!a.sourceFile, hasData:!!a.dataUrl },
-        b: { ref:b._pdfRef, hasSource:!!b.sourceFile, hasData:!!b.dataUrl, hasThumb:!!b.thumb, cols:b.columnImages.length }
+        b: { ref:b._pdfRef, hasSource:!!b.sourceFile, hasData:!!b.dataUrl, hasThumb:!!b.thumb, canvas:!!b._srcInfo }
       };
     } finally { window.ensureMaterialized = origEnsure; window.destroyAllPdfDocs = origDestroy; state.files=[]; }
   })()`);
@@ -159,7 +159,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('每页抹掉全部 PDF 身份并标记独立烘焙',
     bake.a.ref === null && bake.a.orig === null && bake.a.src === '' && bake.a.arc === '' && bake.a.baked === true && bake.a.hasSource,
     JSON.stringify(bake.a));
-  check('首屏页保留像素、非首屏页释放像素', bake.a.hasData === true && !bake.b.hasData && !bake.b.hasThumb && bake.b.cols === 0, JSON.stringify(bake));
+  check('首屏页保留像素、非首屏页释放像素', bake.a.hasData === true && !bake.b.hasData && !bake.b.hasThumb && !bake.b.canvas, JSON.stringify(bake));
 
   console.log('\n烘焙页归档：manifest 零 PDF 字段');
   const manifest = await cdp.eval(`(function(){

@@ -707,7 +707,7 @@ t('桌面版任务归档：工作目录、考试名称分组与原图保留成�
   assert.ok(jsNow.indexOf('pdfOriginalFile: isPdfFile(file) ? file : null') >= 0, 'PDF 原文件未纳入归档');
   assert.ok(ta.indexOf('function buildManifest(state, meta)') >= 0, '缺少任务快照构建');
   assert.ok(ta.indexOf('function collectOriginalDescriptors(files)') >= 0, '缺少延迟读取的原图描述符收集');
-  assert.ok(ta.indexOf('columnImageCount: Array.isArray(f.columnImages)') >= 0, '快照只保留分栏图数量，不写 dataURL 避免膨胀');
+  assert.ok(!ta.includes('columnImageCount:') && !ta.includes('columnImages:'), '归档不写旧分栏数据');
   assert.ok(ta.indexOf('columnImages: clone(f.columnImages)') < 0, '快照不应把分栏图 dataURL 写进 manifest');
   assert.ok(ta.indexOf('result: clone(f.result)') >= 0, '快照应保留评分结果');
   assert.ok(ta.indexOf('dataUrl:') < 0, '快照不应存储压缩图 dataUrl');
@@ -1903,8 +1903,8 @@ t('元数据优先 + 模板绑定：全体逻辑卡枚举、任务级锁定模�
     '套用到全部需覆盖所有逻辑卡并锁定模板');
   assert.ok(js.indexOf('function bindTaskTemplate(tpl)') >= 0 && js.indexOf('function currentTemplateBinding()') >= 0,
     '需有模板绑定写入与读取函数');
-  assert.ok(js.indexOf('本任务绑定模板 → 当前选择模板') >= 0,
-    'regionsForGroup 需按本卡标注 → 绑定模板 → 当前模板取值');
+  assert.ok(js.includes('const tpl = currentTemplateBinding();') && !js.includes('currentTemplateBinding() || state.templates.find'),
+    '只能使用明确套用或绑定的教师模板');
   assert.ok(html.indexOf('id="annoBindHint"') >= 0, '界面需保留「选中模板 ≠ 本任务已绑定模板」的不一致警告位（1.7.1 起常态提示已移除）');
   assert.ok(html.indexOf('<div class="notice warn" id="annoBindHint" hidden>') >= 0,
     '模板绑定不一致警告必须是 warn 档且默认隐藏');

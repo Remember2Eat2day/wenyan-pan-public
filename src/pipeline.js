@@ -300,7 +300,7 @@ function normalizeItems(rawItems, questions) {
       note: it.note ? String(it.note).slice(0, 300) : '',
       uncertain: !!it.uncertain,
       pages: pages.length ? Array.from(new Set(pages)).sort((a, b) => a - b) : [1],
-      // 保留分栏/区域合并留下的痕迹
+      // 保留区域合并留下的痕迹
       merged: !!it.merged,
       fragments: it.fragments || 1,
       sourceQids: Array.isArray(it.sourceQids) && it.sourceQids.length ? it.sourceQids.slice() : [rawQid],
@@ -1170,14 +1170,14 @@ function mergeRegionResults(regionResults, regions, questions) {
 
 /**
  * 分析单张答题卡。
- * @param {Object} params { sheet:{id,name,dataUrl,segments,regions}, channel, grading:{questions,...}, logger }
+ * @param {Object} params { sheet:{id,name,regions,identityDataUrl}, channel, grading:{questions,...}, logger }
  */
 /**
  * 收集图形作答题的判分附图。
  *
  * 学生图：region 模式把该题圈定的**全部**裁图按标注顺序取回（一块都不能少——
  * 只发第一块会让"左边写方程式、右边画装置"这类题的另一半静默不判）；
- * 没有裁图时退回整页图（页模式下一份卡通常 1~2 页，全发，不做截断）。
+ * 只发送与本题匹配的裁图，没有裁图时不发送其他图。
  * 参考图：老师在题编辑器上传的 `q.refImage`（dataURL，随 snapshot.grading 一起归档）。
  * 一张图都取不到的题不进列表——提示词因此不会附图形题规则，非图形卷逐字不变。
  *
@@ -1267,7 +1267,7 @@ async function analyzeSheet(params) {
   };
 
   try {
-    if (channel.passMode === 'single') pushLog('原单次调用设置下，区域抄录后按主模型合并判分，按题指定接入不生效');
+    if (channel.passMode === 'single') pushLog('单次调用模式，主模型负责判分，按题指定接入不生效。多图超限、兼容识别、图形题或未返回判分时分步处理');
     const jointTargets=questions.filter(q=>q.type==='ai' && regions.some(r=>normalizeQid(r.qid)===normalizeQid(q.id)));
     const joint = channel.passMode==='single' && jointTargets.length && !jointTargets.some(q=>q.visual) &&
       regions.length<=8 && !channel.recogCompat && channel.recognitionEngine!=='local' ?
@@ -1405,7 +1405,7 @@ async function analyzeSheet(params) {
     const norm = normalizeItems(parsed.items, questions);
     const items = norm.items;
     const unknownQids = norm.unknownQids;
-    // 分栏模式下，未归属内容来自「确定性合并」阶段，也要一并保留
+    // 未归属内容来自「确定性合并」阶段，也要一并保留
     const unassigned = segUnassigned.concat(norm.unassigned || []);
     if (unknownQids.length) {
       pushLog(`提示：模型返回了无法解析的题号（已忽略）：${unknownQids.join('、')}`);

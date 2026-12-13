@@ -127,9 +127,7 @@ class Cdp {
     const f1 = await makeFile('张三-01.png');
     const f2 = await makeFile('李四-01.png');
     const f3 = await makeFile('李四-02.png');
-    await addFiles([f1]);
-    await addFiles([f2]);
-    await addFiles([f3]);
+    await addFiles([f1,f2,f3]);
     return state.files.length + ' files';
   })()`);
   console.log('上传结果:', upload);
@@ -310,7 +308,15 @@ class Cdp {
   console.log('规则导入兼容性:', imported);
 
   /* ---------- 2) 触发阅卷并等待完成 ---------- */
-  await cdp.eval(`document.querySelector('#btnRun').click()`);
+  await cdp.eval(`(function(){
+    for(const g of buildAllGroups()){
+      const list=state.grading.questions.map((q,i)=>({x:.05,y:.12+i*.75/state.grading.questions.length,
+        w:.9,h:.7/state.grading.questions.length,page:1,part:1,qid:q.id}));
+      list.push({x:.05,y:.02,w:.8,h:.08,page:1,part:1,qid:IDENTITY_QID});
+      state.annotate.byGroup[annoKeyOf(g)]={1:list};
+    }
+    document.querySelector('#btnRun').click();
+  })()`);
   let status = null;
   for (let i = 0; i < 60; i++) {
     await new Promise((r) => setTimeout(r, 500));
@@ -603,7 +609,7 @@ class Cdp {
   console.log('切回试卷批改:', backToGrading);
   await cdp.shot(path.join(OUT, '08d-back.png'));
 
-  /* ---------- 9) 三栏答题卡：栏检测 + 分栏识别 ---------- */
+  /* ---------- 9) 多栏版式不自动拆分 ---------- */
   const colDetect = await cdp.eval(`(async () => {
     // 程序生成一张真正的三栏答题卡：三条竖栏，中间有明显空白沟
     const W = 1800, H = 2400;
@@ -628,49 +634,11 @@ class Cdp {
     const f = state.files[0];
     const groups = buildGroups();
     return JSON.stringify({
-      columnCount: f.columnCount,
-      columnConfidence: f.columnConfidence,
-      columnReason: f.columnReason,
-      columnImages: (f.columnImages||[]).length,
-      segments: groups[0].segments.length,
-      segmentPages: groups[0].segments.map(s => s.page + '-' + s.index),
-      effectiveMode: effectiveColumnMode(groups[0]),
-      badge: (document.querySelector('.sheet-item .badge.page') || {}).textContent || ''
+      manualOnly:!document.querySelector('#cfgColumnMode') && typeof effectiveColumnMode==='undefined'
+        && !f.columnImages && !groups[0].segments && !regionsForGroup(groups[0]).length
     });
   })()`);
-  console.log('三栏检测:', colDetect);
-  await new Promise((r) => setTimeout(r, 600));
-  await cdp.shot(path.join(OUT, '09-columns.png'));
-
-  // 用分栏模式跑一次阅卷（演示通道）
-  const colGrade = await cdp.eval(`(function(){
-    state.columnMode = 'segment';
-    const g = buildGroups()[0];
-    return JSON.stringify({ mode: effectiveColumnMode(g), segments: g.segments.length });
-  })()`);
-  console.log('分栏模式判定:', colGrade);
-
-  await cdp.eval(`document.querySelector('#btnRun').click()`);
-  let colStatus = null;
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 500));
-    colStatus = await cdp.eval(`(function(){
-      const g = buildGroups()[0];
-      const res = g && g.files[0] && g.files[0].result;
-      return JSON.stringify({ running: state.running, hasResult: !!res,
-        columnMode: res && res.columnMode, columnCount: res && res.columnCount,
-        segmentResults: res && res.columnResults, items: res && res.results.length,
-        merged: res && res.results.filter(r=>r.merged).map(r=>({qid:r.qid, frag:r.fragments, head:r.headFrom})),
-        logs: res && res.logs.slice(0,4) });
-    })()`);
-    const s = JSON.parse(colStatus);
-    if (!s.running && s.hasResult) break;
-  }
-  console.log('分栏阅卷结果:', colStatus);
-  await cdp.shot(path.join(OUT, '09b-column-graded.png'));
-
-  // 恢复整页模式，避免影响后续
-  await cdp.eval(`state.columnMode = 'auto'; 'ok'`);
+  if(!JSON.parse(colDetect).manualOnly)throw new Error('多栏答卷不应自动拆分或套用模板');
 
   /* ---------- 10) 答题区标注：人工圈定 → 模板 → 按区域识别 ---------- */
   await cdp.eval(`switchModule('intake'); document.querySelector('#intakeTabs .tab[data-tab="annotate"]').click()`);
@@ -853,8 +821,7 @@ class Cdp {
   // 按区域识别跑一次阅卷（演示通道）
   const regionGrade = await cdp.eval(`(function(){
     state.columnMode = 'region';
-    document.querySelector('#cfgColumnMode').value = 'region';
-    return JSON.stringify({ mode: effectiveColumnMode(buildGroups()[0]) });
+    return JSON.stringify({ mode: state.columnMode });
   })()`);
   console.log('区域模式判定:', regionGrade);
 
@@ -891,7 +858,7 @@ class Cdp {
   await new Promise((r) => setTimeout(r, 400));
   await cdp.shot(path.join(OUT, '10c-region-ocr.png'));
 
-  await cdp.eval(`state.columnMode = 'auto'; 'ok'`);
+
 
   /* ---------- 11) 故障回归：标注持久化 + 重传后按稳定键找回 ---------- */
   const persistCheck = await cdp.eval(`(function(){
@@ -1277,8 +1244,8 @@ class Cdp {
     'import openpyxl,json,sys',
     'wb=openpyxl.load_workbook(sys.argv[1])',
     'd={"sheets":wb.sheetnames}',
-    'd["rows"]=[list(r) for r in wb["Table"].iter_rows(values_only=True)]',
-    'c=wb["Table"]["A1"]',
+    'd["rows"]=[list(r) for r in wb["按成绩排序"].iter_rows(values_only=True)]',
+    'c=wb["按成绩排序"]["A1"]',
     'd["style"]={"font":c.font.name,"size":c.font.sz,"halign":c.alignment.horizontal,',
     '  "valign":c.alignment.vertical,"border":c.border.left.style}',
     'print(json.dumps(d,ensure_ascii=False))'
@@ -1287,15 +1254,15 @@ class Cdp {
   const xrows = parsed.rows;
   console.log('Excel 表头/数据:', JSON.stringify(xrows));
   console.log('Excel 样式:', JSON.stringify(parsed.style));
-  if (parsed.sheets.length !== 1 || parsed.sheets[0] !== 'Table') {
-    throw new Error('应只有一张 Table 工作表：' + JSON.stringify(parsed.sheets));
+  if (parsed.sheets.join('|') !== '按成绩排序|按文件顺序') {
+    throw new Error('缺少登记表排序工作表：' + JSON.stringify(parsed.sheets));
   }
   // 表头：班级|姓名|客观|主观|总分|1|2|3|4|5|16（客观5题+主观1题）
   const header = xrows[0];
   if (header.slice(0, 5).join('|') !== '班级|姓名|客观|主观|总分') {
     throw new Error('登记表前五列不符：' + header.slice(0, 5).join('|'));
   }
-  if (header.slice(5).join('|') !== '1|2|3|4|5|16') {
+  if (header[5]!=='需留意' || header.slice(6).join('|') !== '1|2|3|4|5|16') {
     throw new Error('题号列不符（应为 1|2|3|4|5|16）：' + header.slice(5).join('|'));
   }
   const row = xrows[1];
@@ -1305,7 +1272,7 @@ class Cdp {
     throw new Error('客观/主观/总分应为 12/5/17，实际 ' + row[2] + '/' + row[3] + '/' + row[4]);
   }
   // 客观题全对 → 空格；主观题 qid=16 → 得分 5
-  const cells = row.slice(5);
+  const cells = row.slice(6);
   if (cells.slice(0, 5).some((c) => c !== ' ')) {
     throw new Error('客观题答对应留空格：' + JSON.stringify(cells.slice(0, 5)));
   }
@@ -1456,5 +1423,7 @@ class Cdp {
   if (tipState.staticHints > 0) throw new Error('仍有常驻说明未精简：' + tipState.staticHints);
 
   console.log('\n页面错误:', errors.length ? errors : '无');
+  if(errors.length) throw Error('页面存在未处理错误');
+  console.log('通过 1 项，失败 0 项（完整阅卷流程）');
   process.exit(0);
 })().catch((e) => { console.error('验证失败:', e.message); process.exit(1); });

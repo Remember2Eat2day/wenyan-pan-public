@@ -706,7 +706,7 @@ function clipText(value, max) {
 }
 
 /** 人工校正的持久化上限：防止逐题校正文本把 localStorage 撑爆。 */
-const CORR_MAX_GROUPS = 300;
+const CORR_MAX_GROUPS = 1000; // 500 份答卷及其旧版键
 const CORR_MAX_QIDS = 400;
 
 /** 清洗人工校正数据：白名单字段 + 数量/字数封顶。旧数据（随机 group.id 键）原样保留键名，不丢内容。 */
@@ -1018,6 +1018,7 @@ function annoBindingKey() {
 function currentTemplateBinding() {
   const inMem = state.annotate.templateBinding;
   if (inMem && Array.isArray(inMem.regions)) return inMem;
+  if (!state.currentTask?.id) return null;
   const found = state.annotate.templateBindings && state.annotate.templateBindings[annoBindingKey()];
   return found && Array.isArray(found.regions) ? found : null;
 }
@@ -1135,6 +1136,7 @@ function archiveApi() {
 }
 
 function scheduleArchiveSave() {
+  window.WYDesk?.checkpoint();
   const api = archiveApi();
   if (!api || !state.currentTask || !state.currentTask.id) return;
   // 启动空壳态：只有 currentTask 元数据、没有 state.files。此时写回会把
@@ -6183,7 +6185,7 @@ async function pdfToSourceFiles(file, docKey) {
 
 /**
  * 懒物化一份答题卡：若是 PDF 占位页且尚未物化，则渲染该页为 JPEG 并跑 processImage，
- * 回填 sourceFile / dataUrl / thumb / 分栏等。非 PDF 页或已物化页直接返回。
+ * 回填 sourceFile / dataUrl / thumb。非 PDF 页或已物化页直接返回。
  * 渲染期该卡 dataUrl 仍为空，调用方负责在物化后刷新对应视图。
  * @returns {Promise<Object>} 该文件对象（物化后）
  */
@@ -6233,6 +6235,7 @@ async function ensureMaterialized(f) {
  *  可恢复模式烘成的独立 JPG 页：独立文件是「换机也能恢复」的本钱，只清像素和裁图画布。 */
 function releaseMaterializedPdfFiles(files) {
   (files || []).forEach((f) => {
+    if(f) {delete f._alignedCrop;if(f.sourceFile)f._srcInfo=null;}
     if (!f || f._pdfSourceDirty || !f.sourceFile) return;
     if (f._pdfRef) {
       // 共享 PDF 页：整页像素随时能从 PDF 重新渲染，连原文件引用一起释放。
@@ -6348,6 +6351,7 @@ function requestImportCancel() {
 
 /** 新导入前把任务私有数据清空；调用方必须先 flush 旧任务快照。 */
 function resetTaskScopedData() {
+  state.roster=[];window.WYDesk?.reset();
   destroyAllPdfDocs(); // 释放上一批 PDF 文档句柄，避免句柄/字节泄漏
   state.files = [];
   // 清空期间不再属于任何任务，避免延时写回把旧任务覆盖成空快照。
@@ -6370,6 +6374,7 @@ function resetTaskScopedData() {
   state.grading.materials = {};
   state.reference = { sourceText: '', items: [], raw: '', demo: false, running: false };
   state.annotate.byGroup = {};
+  if(state.annotate.templateBindings) delete state.annotate.templateBindings.__no_task__;
   state.annotate.templateBinding = null;
   state.annotate.groupId = null;
   state.annotate.page = 1;
@@ -6491,7 +6496,7 @@ async function bakePdfPagesForReusable() {
   let baked = 0;
   try {
     for (const f of pages) {
-      await ensureMaterialized(f); // 渲染 JPG + processImage，填 sourceFile/dataUrl/thumb/分栏
+      await ensureMaterialized(f); // 渲染 JPG + processImage，填 sourceFile/dataUrl/thumb
       // 抹掉 PDF 身份：此后完全按普通图片处理
       f._pdfRef = null;
       f.pdfOriginalFile = null;
@@ -6563,6 +6568,7 @@ async function addFilesInner(fileList) {
     await flushArchiveSave();
     if (archiveDirty || archiveFlushing) { toast('请等待当前任务成功保存后再导入','err'); return; }
   }
+  if(!archiveApi() && state.files.length)await window.WYDesk?.persist();
   resetTaskScopedData();
   // 口径在清空任务级数据之后写入：resetTaskScopedData 只清题目与校正，这两个值由本次导入独占。
   if (importScope) {
@@ -6636,7 +6642,6 @@ async function addFilesInner(fileList) {
           id, sheetId:id, sha256, name: src.name, size: src.sourceFile ? src.sourceFile.size : (src._pdfRef ? PDF_PAGE_ESTIMATE_BYTES : 0), status: 'pending', dataUrl: '', thumb: '',
           result: null, logs: [],
           continuation: isPdfFile(file) && pagesPerSheet > 0 && pageIndex > 0 && (pageIndex % pagesPerSheet !== 0),
-          columnCount: 1, columnConfidence: 0, columnReason: '', columnImages: [],
           sourceFile: src.sourceFile || null,          // PDF 占位页此时为 null，ensureMaterialized 时物化
           pdfOriginalFile: isPdfFile(file) ? file : null, // 同 PDF 共享同一 File；取消导入后从任一页均可归档与恢复
           pdfPage: src.pageNo || 0,
@@ -7334,7 +7339,7 @@ async function cropOmrGridDataUrl(region) {
   const grp = omrGroup();
   const g = region || (state.omr.regions && state.omr.regions[0]) || state.omr.grid;
   if (!grp || !g) return null;
-  const f = grp.files && grp.files[0];
+  const f = grp.files?.[(g.page || 1)-1];
   if (!f) return null;
   const srcInfo = await cropSourceCanvas(f);
   if (!srcInfo || !srcInfo.canvas || srcInfo.degraded) return null;
@@ -7447,6 +7452,7 @@ function clearOmrLocate() {
  * 任何失败都静默降级：保持原 canvas，并把降级原因记到 file._alignMeta。
  */
 async function alignGroupForOmr(g) {
+  for(const f of g?.files || []) {delete f._alignedCrop;delete f._alignMeta;}
   const api = window.AlignClient;
   if (!api || !state.align.enabled || !state.align.templateReady) return null;
   const files = (g && g.files ? g.files : []).slice();
@@ -7488,10 +7494,7 @@ async function alignGroupForOmr(g) {
       if (item && item.status !== 'fallback' && item.image) {
         // 必须等 canvas 解码完成后才能采样，否则会读到旧图
         decodeJobs.push(api.dataUrlToCanvas(item.image).then((canvas) => {
-          info.canvas = canvas;
-          info.width = canvas.width;
-          info.height = canvas.height;
-          f._srcInfo = info;
+          f._alignedCrop = { ...info, canvas, width:canvas.width, height:canvas.height };
           applied++;
         }).catch(() => { /* 解码失败保持原图 */ }));
       }
@@ -7544,6 +7547,7 @@ async function runOmr() {
   try {
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
+      if(g.files[0]?.locked)continue;
       omrSetNotice('正在逐卡采样填涂区…（' + (gi + 1) + '/' + groups.length + '）', '');
       try {
         await materializeGradingGroups([g.id], false, null);
@@ -7558,8 +7562,9 @@ async function runOmr() {
           const range = ranges[bi];
           if (!range) continue;
           const region = regions[bi];
-          const f = g.files[region.page - 1] || g.files[0];
-          const srcInfo = await cropSourceCanvas(f);
+          const f = g.files[(region.page||1)-1];
+          if (!f) throw new Error('缺少机读区对应的第 '+region.page+' 页');
+          const srcInfo = f._alignedCrop || await cropSourceCanvas(f);
           if (!srcInfo || !srcInfo.canvas || srcInfo.degraded) {
             throw new Error((srcInfo && srcInfo.reason) || '原图不可用');
           }
@@ -7586,7 +7591,7 @@ async function runOmr() {
         studentId: prev.studentId || '',
         studentName: prev.studentName || '',
         grade: prev.grade || '',
-        className: prev.className || ''
+        className: prev.className || '', ...window.WYRoster?.identity(g)
       };
       const result = core.buildOmrResult({
         sheetId: g.id,
@@ -7621,11 +7626,20 @@ async function runOmr() {
         result.logs.push(result.alignment.notes);
         omrSetNotice(result.alignment.notes, 'warn');
       }
+      g.files.forEach(f=>{delete f._alignedCrop});
+      const previousOmr=groupOmrResult(g);
+      if(failReason && previousOmr && previousOmr.status!=='error'){
+        g.files[0].omrFailure=failReason;
+        releaseMaterializedPdfFiles(g.files);
+        continue;
+      }
+      if(previousOmr)recordRevision(g,'更新机读成绩');
+      g.files[0].omrFailure=failReason||'';
       if (!firstResult) firstResult = result;
       // 客观题结果独立存放，绝不覆盖已有的主观题（AI 阅卷）结果。
       g.files.forEach((x) => {
         x.omrResult = result;
-        x.status = 'done';
+        if(!x.result) x.status = 'done';
         x.logs = (x.logs || []).concat(result.logs.slice());
       });
       releaseMaterializedPdfFiles(g.files);
@@ -7714,6 +7728,7 @@ function setAnnoRegions(list) {
   if (!state.annotate.byGroup[key]) state.annotate.byGroup[key] = {};
   const p = Math.max(1, Math.round(Number(state.annotate.page) || 1));
   state.annotate.byGroup[key][p] = list;
+  g.files[0].fromTemplate=false;
   saveAnnotations();
 }
 
@@ -8264,6 +8279,7 @@ function annoApplyTemplate(targetGroups, opts) {
       byPage[p].push(r);
     });
     state.annotate.byGroup[annoKeyOf(g)] = byPage;
+    g.files[0].fromTemplate = true;
   });
   // 套用到全部时锁定模板版本：即使之后切换当前模板，这批卡的裁图口径也不漂移。
   const binding = opts && opts.bindTask ? bindTaskTemplate(tpl) : null;
@@ -8334,7 +8350,7 @@ function loadImageSource(src) {
  * 刷新页面后 File 对象无法恢复，就会出现这种情况；此时按区域识别无法高分辨率裁图。
  */
 function missingSourceFiles() {
-  return state.files.filter((f) => f && f.dataUrl && !f.sourceFile && !f._srcInfo && !f._pdfRef);
+  return state.files.filter((f) => f && (f.dataUrl||f.result||f.omrResult) && !f.sourceFile && !f._srcInfo && !f._pdfRef);
 }
 
 /**
@@ -8372,7 +8388,7 @@ function renderSourceWarnings() {
   const actionRow = $('#sourceActionRow');
   if (actionRow) actionRow.hidden = n === 0;
   const actionHint = $('#sourceActionHint');
-  if (actionHint) actionHint.textContent = n ? '（标注已保存，重传同名文件会自动找回）' : '';
+  if (actionHint) actionHint.textContent = n ? '（按文件指纹找回，不会覆盖原成绩）' : '';
 
   // 顶部 chip 可点击：切到答题卡列表并高亮
   const chip = $('#sourceChip');
@@ -8439,8 +8455,9 @@ function regionsForGroup(group) {
   if (!core) return [];
   const own = annoAllRegionsOf(group);
   if (own.length) return own;
-  // 优先级：本卡单独标注 → 本任务绑定模板 → 当前选择模板（旧数据兼容）。
-  const tpl = currentTemplateBinding() || state.templates.find((t) => t.id === state.annotate.templateId);
+  // 只有教师明确绑定的任务模板才能用于没有独立标注的新页。
+  if(Object.hasOwn(state.annotate.byGroup,annoKeyOf(group)))return [];
+  const tpl = currentTemplateBinding();
   if (!tpl) return [];
   const pageCount = Math.max(1, group.files ? group.files.length : 1);
   return core.templateRegionsForPages(tpl, pageCount).map((r) => ({
@@ -8454,6 +8471,9 @@ async function cropGroupRegions(group) {
   const all = regionsForGroup(group);
   if (!all.length) return { crops: [], identity: '', count: 0, degraded: [] };
 
+  const align=state.image.alignTemplate && state.align.enabled && state.align.templateReady &&
+    (group.files[0]?.fromTemplate || !annoAllRegionsOf(group).length);
+  if (align) await alignGroupForOmr(group);
   const identityRegion = core && core.pickIdentityRegion
     ? core.pickIdentityRegion(all)
     : all.find((r) => String(r.qid) === IDENTITY_QID) || null;
@@ -8487,7 +8507,7 @@ async function cropGroupRegions(group) {
     }
     const file = group.files[page - 1];
     if (!file) continue;
-    const srcInfo = await cropSourceCanvas(file);
+    const srcInfo = (align && file._alignedCrop) || await cropSourceCanvas(file);
     if (!srcInfo || !srcInfo.canvas) {
       degraded.push({ name: file.name, reason: (srcInfo && srcInfo.reason) || '无法读取原始图片' });
       continue;
@@ -8502,11 +8522,11 @@ async function cropGroupRegions(group) {
     if (identityPage === page && identityRegion) neighbors.push(identityRegion);
     for (const r of byPage.get(page) || []) {
       const scan = await window.WenyanVision?.inspect(srcInfo.canvas, r, {
-        adaptive: !!document.querySelector('#adaptiveEdges')?.checked, neighbors
+        adaptive: !!state.image.adaptiveEdges, neighbors
       });
       const out = core.cropFromCanvas(srcInfo.canvas, scan?.region || r,
         { maxDim, quality: Math.max(quality, 0.9), pad: scan ? 0 : 8 });
-      if (out && out.dataUrl) crops.push({ region: r, dataUrl: out.dataUrl, warnings: scan?.warnings || [] });
+      if (out && out.dataUrl) crops.push({ region: r, dataUrl: out.dataUrl, warnings: [...(scan?.warnings || []), ...(align && (!file._alignedCrop || file._alignMeta?.needsReview) ? ['模板对齐需核对'] : [])] });
     }
   }
   return { crops, identity: identity, count: regions.length, degraded: degraded };
@@ -8531,7 +8551,7 @@ function buildGroups(includePlaceholders) {
       || (includePlaceholders && f._pdfRef);
     if (!usable) return;
     if (!cur || !f.continuation) {
-      cur = { id: f.id, name: f.name, files: [], pages: [], segments: [] };
+      cur = { id: f.id, name: f.name, files: [], pages: [] };
       groups.push(cur);
     }
     cur.files.push(f);
@@ -9400,6 +9420,7 @@ async function handleArchiveTaskAction(btn) {
 
 function applyArchivedSnapshot(manifest) {
   const snap = manifest.snapshot || {};
+  state.roster=Array.isArray(snap.roster)?snap.roster:[];
   const doc = window.document;
   const setVal = (sel, v) => { const e = doc.querySelector(sel); if (e) e.value = v; };
   const setChk = (sel, v) => { const e = doc.querySelector(sel); if (e) e.checked = !!v; };
@@ -9481,17 +9502,23 @@ function applyArchivedSnapshot(manifest) {
 }
 
 async function loadArchivedTask(taskId) {
-  const api = archiveApi();
+  const api = arguments[1] || archiveApi();
   if (!api) { toast('当前不是桌面版，无法读取任务归档', 'err'); return; }
   // 只有当前内存确实是已恢复的完整任务，才允许先把未写盘修改保存；
   // 启动时只是空壳 currentTask，绝不能在读取目标档案前写回。
   if (archiveDirty && state.taskSnapshotReady) await flushArchiveSave();
-  if (archiveDirty || archiveFlushing) throw new Error('当前任务尚未保存，无法切换');
-  // 读取目标档案期间关掉写回；成功恢复后再重新打开。
-  state.taskSnapshotReady = false;
+  if (archiveFlushing) {
+    for(let i=0;i<200 && archiveFlushing;i++) await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  if (archiveDirty && state.currentTask && state.taskSnapshotReady && !archiveFlushing) await flushArchiveSave();
+  if ((archiveDirty && state.currentTask) || archiveFlushing) throw new Error('当前任务尚未保存，无法切换');
+  if(state.runStage && state.runStage!=='idle')throw new Error('请先暂停阅卷');
   const task = await api.loadTask(taskId);
   if (!task || !task.ok) throw new Error((task && task.message) || '读取任务失败');
   const manifest = task.manifest || {};
+  if(!Array.isArray(manifest.files))throw new Error('档案文件清单损坏');
+  if(archiveDirty && state.currentTask || archiveFlushing || state.runStage!=='idle')throw new Error('当前任务仍有变化，请稍后重试');
+  state.taskSnapshotReady = false;
   // 兼容旧档案：磁盘原图若缺 ownerId，按文件名与 manifest 的原图索引 / 文件归档名推断归属。
   const nameToOwner = new Map();
   (Array.isArray(manifest.originalIndex) ? manifest.originalIndex : []).forEach((x) => {
@@ -9564,6 +9591,7 @@ async function loadArchivedTask(taskId) {
     }
   }
   applyArchivedSnapshot(manifest);
+  for(const key of ['adaptiveEdges','alignTemplate']) {const box=document.getElementById(key);if(box)box.checked=!!state.image[key];}
   // 恢复任务按题目配置推断流程态：已有题目说明识别步骤已完成，按钮保持弱化。
   markQidDetectDone(state.grading.questions.length > 0);
   state.currentTask = {
@@ -9903,7 +9931,7 @@ async function rotateFile(f, deg) {
   });
   const newFile = new File([blob], (f.sourceFile && f.sourceFile.name) || f.name, { type: 'image/jpeg' });
 
-  // 2) 重新走图片处理管线，得到新方向的预览图/缩略图/分栏图
+  // 2) 重新走图片处理管线，得到新方向的预览图/缩略图
   const processed = await processImage(newFile);
 
   // 3) 找到该 file 所属的 group 与页号，旋转该页的标注区
@@ -10933,7 +10961,7 @@ function renderOcr() {
   box.hidden = false;
   list.innerHTML = '';
 
-  // 识别模式与分栏统计：一眼看出这张卡是怎么识别的、哪几栏出了问题
+  // 题区识别概览。旧档案仍可查阅原有结果。
   const res0 = f.result;
 
   // 整卷失败时，把模型返回的诊断线索直接显示出来（finish_reason / 拒绝原因 / 返回体摘要）
@@ -10972,13 +11000,9 @@ function renderOcr() {
     list.appendChild(diag);
   }
 
-  if (res0 && (res0.columnMode === 'segment' || res0.columnMode === 'region' || res0.columnResults)) {
-    const meta = el('div', 'ocr-mode');
-    const isSeg = res0.columnMode === 'segment';
-    const isReg = res0.columnMode === 'region';
-    meta.appendChild(el('span', 'badge ' + (isSeg || isReg ? 'ok' : 'muted'),
-      isReg ? '按标注区域识别' : (isSeg ? '按栏识别' : '整页识别')));
-    if (isReg) {
+  if (res0?.columnMode === 'region') {
+      const meta = el('div', 'ocr-mode');
+      meta.appendChild(el('span','badge ok','按标注区域识别'));
       meta.appendChild(el('span', 'muted', `共 ${res0.columnCount || 0} 块人工圈定的区域，逐块抄录后按标注归位`));
       const regs = Array.isArray(res0.regionResults) ? res0.regionResults : [];
       if (regs.length) {
@@ -10995,25 +11019,7 @@ function renderOcr() {
         meta.appendChild(el('div', 'ocr-note', '⚠ 有 ' + res0.regionErrors.length + ' 批区域识别失败，这些区域的内容未能读到'));
       }
       list.appendChild(meta);
-    } else {
-      if (isSeg) meta.appendChild(el('span', 'muted', '共 ' + (res0.columnCount || 0) + ' 栏，逐栏抄录后按顺序合并'));
-      const segs = Array.isArray(res0.columnResults) ? res0.columnResults : [];
-      if (segs.length) {
-        const segLine = el('div', 'ocr-segs');
-        segs.forEach((s) => {
-          const bad = s.error || s.itemCount === 0;
-          const chip = el('span', 'ocr-seg' + (bad ? ' bad' : ''),
-            `${s.page}页${s.index}栏 ${s.error ? '失败' : s.itemCount + ' 题'}${s.hasHead ? '·含承接' : ''}`);
-          segLine.appendChild(chip);
-        });
-        meta.appendChild(segLine);
-      }
-      if (Array.isArray(res0.segmentErrors) && res0.segmentErrors.length) {
-        meta.appendChild(el('div', 'ocr-note', '⚠ 有 ' + res0.segmentErrors.length + ' 栏识别失败，这些栏的内容未能读到：' +
-          res0.segmentErrors.map((e) => e.segment).join('、')));
-      }
-      list.appendChild(meta);
-    }
+
   }
 
   const res = f.result.results || [];
@@ -11092,8 +11098,10 @@ function recordRevision(g, kind) {
   const f = g?.files?.[0];
   if (!f) return;
   const result = groupResult(g);
-  const entry = { at:Date.now(), kind,
-    result:result ? {...result, raw:'', logs:[], items:result.items} : null,
+  const entry = { at:Date.now(), kind, status:f.status,
+    omrResult:structuredClone(groupOmrResult(g)||null),
+    rosterIdentity:structuredClone(f.rosterIdentity||null),lastFailure:f.lastFailure||'',omrFailure:f.omrFailure||'',
+    result:result ? structuredClone({...result, raw:'', logs:[]}) : null,
     corrections:JSON.parse(JSON.stringify(state.corrections[corrKeyOf(g)] || {})) };
   f.revisions = [...(f.revisions || []),entry].slice(-30);
 }
@@ -12166,8 +12174,11 @@ function statsCohort() {
   const all = doneGroups();
   const active = [], absent = [], abnormal = [], partial = [];
   all.forEach((g) => {
-    const s = scoreSummary(combinedResults(g));
-    if (groupResult(g)?.status === 'error') partial.push(g);
+    const rows=combinedResults(g);
+    const s = scoreSummary(rows);
+    if (['error','partial'].includes(groupResult(g)?.status) || groupOmrResult(g)?.status==='error' ||
+        rows.some(r=>r.pending || r.ungraded || (!r.edited && (r.gradeMissing || ['missing','unparsed'].includes(r.zeroReason)))) ||
+        window.WYReports?.incomplete?.(g,rows)) partial.push(g);
     else if (!(s.total.full > 0)) absent.push(g);
     else if (!Number.isFinite(s.total.score)) abnormal.push(g);
     else active.push(g);
@@ -12920,7 +12931,9 @@ function stopGrading() { return pauseGrading(); }
 /** 重新开始阅卷：确认后清空进度与全部成绩，从第一份从头判。 */
 function restartGrading() {
   if (state.runStage !== 'idle') { toast('请先暂停当前阅卷', 'warn'); return; }
+  if (buildAllGroups().some(g=>g.files[0]?.locked)) {toast('任务有锁定的答卷，请先解除锁定或仅重阅其他答卷','warn');return;}
   if (!window.confirm('重新开始阅卷会清空本任务所有答题卡的成绩并从第一份重判，确认继续吗？')) return;
+  buildAllGroups().forEach(g=>{if(groupResult(g))recordRevision(g,'重新开始阅卷')});
   buildAllGroups().forEach((g) => g.files.forEach((f) => {
     f.status = 'pending'; f.result = null; f.logs = [];
   }));
@@ -13077,7 +13090,8 @@ async function prepareRegionPayloads(groups, regionPayloads, controller) {
     if (controller && controller.signal.aborted) throw new DOMException('已停止', 'AbortError');
     setNotice('正在按标注区域裁图…（每块区域单独一张高分辨率图片）', '', 'run');
     try {
-      const { crops, identity, degraded } = await cropGroupRegions(g);
+      const { crops, identity, degraded, count } = await cropGroupRegions(g);
+      if (count && crops.length<count) diagnostics.degraded.push({name:g.name,reason:'部分题区未裁出'});
       if (degraded && degraded.length) diagnostics.degraded.push({ name: g.name, reason: degraded[0].reason });
       if (!crops.length) { diagnostics.skipped.push(g.name); continue; }
       if (!identity) diagnostics.identityMissing.push(g.name);
@@ -13087,7 +13101,7 @@ async function prepareRegionPayloads(groups, regionPayloads, controller) {
       diagnostics.skipped.push(g.name);
     }
   }
-  if (diagnostics.skipped.length) throw new Error(regionWarningText(diagnostics));
+  if (diagnostics.skipped.length || diagnostics.degraded.length) throw new Error(regionWarningText(diagnostics));
   return diagnostics;
 }
 
@@ -13095,6 +13109,7 @@ function regionWarningText(diags) {
   const warnings = [];
   if (diags.skipped.length) warnings.push(diags.skipped.length + ' 份答题卡没有可用标注，请先圈定答题区：'
     + diags.skipped.slice(0, 3).join('、') + (diags.skipped.length > 3 ? ' 等' : ''));
+  if (diags.degraded?.length) warnings.push('部分区域缺失：'+diags.degraded.slice(0,3).map(d=>d.name+' '+d.reason).join('、'));
   if (diags.identityMissing.length) warnings.push(diags.identityMissing.length + ' 份答题卡未框选身份信息区，将以文件名展示：'
     + diags.identityMissing.slice(0, 3).join('、') + (diags.identityMissing.length > 3 ? ' 等' : ''));
   return warnings.join('；');
@@ -13220,6 +13235,9 @@ async function runGrading(onlyGroupId) {
   }
   state.runChannel = state.channel.channel;
   const single = !!onlyGroupId;
+  if (single && buildAllGroups().some(g=>g.files[0].locked && (g.id===onlyGroupId||g.files.some(f=>f.id===onlyGroupId)))) {
+    toast('此卷已锁定，请先在复核与抽检中解锁','warn');return;
+  }
   const controller = new AbortController();
   state.runAbort = controller;
   state.running = true;
@@ -13238,7 +13256,7 @@ async function runGrading(onlyGroupId) {
     if (!plannedGroups.length) { resetRunState(); $('#btnTestModel').disabled = false; toast('该答题卡不存在或已移除', 'err'); return; }
   } else {
     // 续跑（1.1.0）：以当前 files 为准重建队列，已完成的不再重判。
-    const allGroups = plannedGroups;
+    const allGroups = plannedGroups.filter(g=>!g.files[0].locked || isGroupDone(g));
     const pendingGroups = allGroups.filter((g) => !isGroupDone(g));
     resumeDone = allGroups.length - pendingGroups.length;
     const fp = gradingConfigFingerprint();
@@ -13279,6 +13297,7 @@ async function runGrading(onlyGroupId) {
   // 在任何 PDF 物化之前保留旧成绩：准备失败或取消也不能弄丢原分。
   const prevResults = single ? plannedGroups[0].files.map((f) => ({ f, result: f.result, status: f.status, logs: f.logs })) : null;
   const stopBeforeSubmit = () => {
+    if (!single && state.runResume) state.runResume.status = 'paused';
     if (single) prevResults.forEach((s) => { s.f.result = s.result; s.f.status = s.status; s.f.logs = s.logs || []; });
     resetRunState();
     $('#btnTestModel').disabled = false;
@@ -13293,7 +13312,7 @@ async function runGrading(onlyGroupId) {
     plannedGroups.forEach((g) => (g.files || []).forEach((f) => {
       if (!f) return;
       f.status = 'done';
-      f.result = { results: [], category: 'subjective' };
+      f.result = { results: [], category: 'subjective', ...window.WYRoster?.identity(g) };
       f.logs = f.logs || [];
     }));
     state.runResume = null;
@@ -13532,8 +13551,9 @@ async function runGrading(onlyGroupId) {
     let finishedAll = false;
     if (state.runResume && !single) {
       const rr = state.runResume;
+      const byId=new Map(buildAllGroups().map(g=>[g.id,g]));
       rr.done = (rr.plan || []).filter((id) => {
-        const g = buildAllGroups().find((x) => x.id === id);
+        const g = byId.get(id);
         return isGroupDone(g);
       });
       rr.updatedAt = Date.now();
@@ -13624,6 +13644,7 @@ function renderCalibrationStep1(body) {
   const clear = el('button', 'btn btn-ghost btn-sm', '清空选择'); clear.type = 'button';
   clear.addEventListener('click', () => { state.calibration.selected = []; renderCalibration(); });
   tools.append(rand, clear);
+  window.WYDesk?.stratify(tools,cands);
   body.appendChild(tools);
   const list = el('div', 'cal-samples');
   const updateNext = () => { const b = document.querySelector('#calStep1Next'); if (b) b.disabled = !state.calibration.selected.length; };
@@ -13780,6 +13801,7 @@ async function runCalibrationAi() {
   const regionPayloads = new Map();
   try {
     const ids = state.calibration.selected.slice();
+    state.calibration.ai = {};
     await materializeGradingGroups(ids, false, controller);
     if (controller.signal.aborted) return;
     const groups = buildAllGroups().filter((g) => ids.indexOf(g.id) >= 0);
@@ -13884,6 +13906,7 @@ function renderCalibrationStep3(body) {
     tb.appendChild(tr);
   });
   tbl.appendChild(tb); wrap.appendChild(tbl); body.appendChild(wrap);
+  window.WYDesk?.calibrate(body,rows);
   const objCount = (state.grading.questions || []).filter((q) => q && q.type !== 'ai' && !isManualType(q)).length;
   const manualCount = manualQuestions().length;
   if (objCount || manualCount) {
@@ -13909,7 +13932,7 @@ function renderCalibrationStep3(body) {
 
 function handleSse({ event, data }, batchCtx) {
   if (!data) return;
-    const groups = state.activeGroups || buildAllGroups();
+  const groups = state.activeGroups || buildAllGroups();
   const groupOf = (sheetId) => groups.find((g) => g.id === sheetId)
     || groups.find((g) => g.files.some((f) => f.id === sheetId));
   const isFirst = !batchCtx || batchCtx.index === 0;
@@ -13949,6 +13972,10 @@ function handleSse({ event, data }, batchCtx) {
         g.files[0].lastFailure = data.result.error?.message || '识别或判分不完整';
       } else delete g.files[0].lastFailure;
       if (!keep && previous && previous.status !== 'error') recordRevision(g, '重新阅卷');
+      if (!keep) {
+        Object.assign(data.result,window.WYRoster?.identity(g)||{});
+        data.result.sourceKey=window.WYDesk?.source(g);
+      }
       if (!keep) data.result.rulesFingerprint = state.runResume?.configFingerprint || gradingConfigFingerprint();
       // 一份答题卡的多页共享同一次阅卷结果
       g.files.forEach((f) => {
@@ -13961,7 +13988,9 @@ function handleSse({ event, data }, batchCtx) {
       if (!state.checkpointAt || Date.now() - state.checkpointAt > 4000) {
         state.checkpointAt = Date.now(); scheduleArchiveSave(); window.WYDesk?.checkpoint();
       }
-      renderSheetList();
+      if (!state.lastSheetPaint || Date.now()-state.lastSheetPaint>250) {
+        state.lastSheetPaint=Date.now();renderSheetList();
+      }
     }
     if (state.runProgress) state.runProgress.done++;
     setRunProgress(state.runProgress ? state.runProgress.done : 0, state.runProgress ? state.runProgress.total : 0,
@@ -14034,7 +14063,7 @@ function exportCsv() {
         r._category === 'objective' ? '客观题' : '主观题',
         r.qid, TYPE_LABEL[r.type] || r.type,
         String(r.studentAnswer || '').replace(/\n/g, ' '), String(r.standard || '').replace(/\n/g, ' '),
-        (r.pending || r.ungraded) ? '' : r.score, r.points, statusText(r.status, r._category === 'objective'), r.confidence === null ? '' : r.confidence,
+        (r.pending || r.ungraded || window.WYReports?.issue(r) || res?.status==='error') ? '' : r.score, r.points, window.WYReports?.issue(r) || statusText(r.status, r._category === 'objective'), r.confidence === null ? '' : r.confidence,
         String(r.reason || '').replace(/\n/g, ' '), bd,
         r.deduction ? `${r.deduction.reason} 扣${r.deduction.deduction}分` : '',
         r.manual ? '人工判分' : (r.edited ? '人工校正' : '')
@@ -14047,13 +14076,15 @@ function exportCsv() {
     const res = groupResult(g) || groupOmrResult(g);
     const rs = combinedResults(g);
     const sc = scoreSummary(rs);
+    const partial=window.WYReports?.incomplete(g,rs);
+    if(partial)for(const part of [sc.total,sc.objective,sc.subjective])part.score='';
     summary.push([g.name, g.files.length, (res && res.studentId) || '', (res && res.studentName) || '',
       sc.objective.score, sc.objective.full, sc.subjective.score, sc.subjective.full,
       sc.total.score, sc.total.full,
-      sc.total.full ? Math.round((sc.total.score / sc.total.full) * 100) + '%' : '',
+      !partial && sc.total.full ? Math.round((sc.total.score / sc.total.full) * 100) + '%' : '',
       rs.filter((r) => r.status === 'wrong').length,
       rs.filter((r) => r.needsAttention).length,
-      attentionCellOf(rs)].map(csvEscape).join(','));
+      partial ? '未完整判分 '+attentionCellOf(rs) : attentionCellOf(rs)].map(csvEscape).join(','));
   });
   // 判分失败的卷进汇总表（A3）：分数列留空，需留意写「未判分」
   failedGroups().forEach((g) => {
@@ -14127,13 +14158,15 @@ function exportExcel() {
     const res = groupResult(g) || groupOmrResult(g);
     const rs = combinedResults(g);
     const sc = scoreSummary(rs);
+    const partial=window.WYReports?.incomplete(g,rs);
+    if(partial)for(const part of [sc.total,sc.objective,sc.subjective])part.score='';
     return {
       cls: X.classNumber((res && res.className) || (res && res.class)),
       name: cleanIdentityPart(res && res.studentName) || g.name,
       objective: sc.objective,
       subjective: sc.subjective,
       total: sc.total,
-      attention: attentionCellOf(rs),
+      attention: partial?'未完整判分 '+attentionCellOf(rs):attentionCellOf(rs),
       results: rs
     };
   });
@@ -14165,6 +14198,7 @@ function exportExcel() {
       qCols.forEach((q) => {
         const r = byNum.get(q.key);
         if (!r) { row.push(p.failed ? '' : ' '); return; }
+        if(window.WYReports?.issue(r)){row.push('');return;}
         if (r._category === 'objective') {
           // 答对留空格，答错/未答/复核一律 ×
           row.push(r.status === 'correct' ? ' ' : '×');
@@ -14476,6 +14510,7 @@ async function exportScoreDetail() {
     const res = groupResult(g) || groupOmrResult(g);
     const rs = combinedResults(g);
     const sc = scoreSummary(rs);
+    if(window.WYReports?.incomplete(g,rs)) sc.total.score='';
     return {
       cls: X.classNumber((res && res.className) || (res && res.class)),
       name: cleanIdentityPart(res && res.studentName) || g.name,
@@ -14516,7 +14551,7 @@ async function exportScoreDetail() {
       qCols.forEach((num) => {
         const r = byNum.get(num.key);
         if (!r) { row.push('', ''); return; }
-        row.push(Number(r.score) || 0, breakdownTextOf(r));
+        row.push(window.WYReports?.issue(r)?'':Number(r.score) || 0, breakdownTextOf(r));
       });
       out.push(row);
     });
@@ -14980,26 +15015,31 @@ function bindEvents() {
     renderAnnotate();
     toast('请在右侧图片上拖拽圈住年级 / 班级 / 姓名区域', 'ok');
   });
-  $('#btnReloadOriginals').addEventListener('click', async () => {
-    const okReload = await confirmCard({
-      title: '重传原图、清空当前图片列表？', danger: false, okLabel: '继续重传',
-      lines: [
-        '会发生什么：清空当前图片列表，重新选择原图文件。',
-        '能不能撤回：可以。已保存的答题区标注、人工校正和模板不会丢失。',
-        '撤回入口：重传同名文件后会自动找回标注与校正。'
-      ]
-    });
-    if (!okReload) return;
-    state.files = []; state.activeFileId = null; state.intakeSelection = []; state.editingQid = null;
-    state.annotate.groupId = null; state.annotate.page = 1; state.annotate.selectedId = null;
-    renderSheetList(); renderPreview(); renderOcr(); renderScores(); renderStats(); renderAnnotate(); renderOmr();
-    $('#fileInput').click();
+  $('#btnReloadOriginals').addEventListener('click', () => {
+    const targets=missingSourceFiles();
+    if(!targets.length || targets.some(f=>!f.sha256 || f._bakedStandalone || f.rotation)){
+      toast('仅支持找回带有文件指纹的未旋转原图。请从完整归档恢复旧任务或 PDF。','warn');return;
+    }
+    const picker=document.createElement('input');
+    picker.type='file';picker.multiple=true;picker.accept='image/*';
+    picker.onchange=async()=>{
+      try{
+        const matches=new Map();
+        for(const file of picker.files) matches.set(await fileDigest(file),file);
+        if(state.runStage!=='idle'||!targets.every(f=>state.files.includes(f)&&matches.has(f.sha256)))
+          throw new Error('图片未全部匹配或任务已变化，本次没有替换任何原图');
+        targets.forEach(f=>{f.sourceFile=matches.get(f.sha256);f._srcInfo=null;});
+        if(state.currentTask)state.currentTask._pendingOriginals=true;
+        saveSettings(); renderAnnotate();renderSheetList();toast('原图已找回，标注和成绩保留','ok');
+      }catch(e){toast(e.message,'err')}
+    };
+    picker.click();
   });
   $('#btnAnnoClear').addEventListener('click', () => {
     const g = annoGroup();
     if (!g) return;
     if (!confirm('确定清空这份答题卡的全部标注吗？')) return;
-    delete state.annotate.byGroup[annoKeyOf(g)];
+    state.annotate.byGroup[annoKeyOf(g)]={};g.files[0].fromTemplate=false;
     saveAnnotations();
     state.annotate.selectedId = null;
     renderAnnotate();
@@ -15241,8 +15281,8 @@ function bindEvents() {
       title: '移除' + label + '？', danger: true, okLabel: '确认移除',
       lines: [
         '会发生什么：把这' + (ids.length > 1 ? ids.length + ' 份' : ' 1 份') + '答题卡从本批中移除，其判分结果一并消失。',
-        '能不能撤回：可以。已保存的答题区标注与人工校正不会被删除。',
-        '撤回入口：重新上传同名文件后会自动找回标注与校正。'
+        '移除后不能通过重新上传同名文件恢复成绩。',
+        '请确认已导出或备份需要保留的结果。'
       ]
     });
     if (!ok) return;

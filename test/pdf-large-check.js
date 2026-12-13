@@ -159,8 +159,7 @@ async function printRealPdf(cdp, pages, outFile) {
           sheets: body.sheets.map(function(s) {
             return {
               id: s.id,
-              pages: s.pages.length,
-              validPages: s.pages.every(function(p) { return typeof p === 'string' && p.indexOf('data:image/jpeg') === 0; }),
+              validPages: !('pages' in s) && !('segments' in s) && s.columnMode==='region',
               regions: s.regions.length,
               validRegions: s.regions.every(function(r) {
                 return typeof r.dataUrl === 'string' && r.dataUrl.indexOf('data:image/jpeg') === 0;
@@ -372,13 +371,8 @@ async function printRealPdf(cdp, pages, outFile) {
         notice: document.querySelector('#runNotice').textContent
       };
     })()`);
-    // 已知待修（问题 3，本轮不改产品代码）：暂停只在「逐份取图 / 逐组裁图」的循环边界生效，
-    // 单份重阅只有一轮，裁图中点暂停不会被看到 —— 旧成绩已清、请求未必发出、页面还可能不给提示。
-    // 这里只守「不卡死」这条底线，等修完暂停检查点后再把成绩保护加回断言。
-    console.log('  · 已知待修：单份重阅裁图中点暂停 protected=' + stopped.protected
-      + ' scored=' + stopped.scored + ' notice=' + JSON.stringify(stopped.notice));
     check('单份重阅准备中点暂停不会卡死在暂停态，最终回到空闲',
-      stopped.hooked && stopped.idle, stopped);
+      stopped.hooked && stopped.idle && stopped.protected && stopped.scored, stopped);
 
     // 导入取消：真实 150 页 PDF，登记到 30 页后点忙碌 chip 取消。
     const cancelInstalled = await cdp.eval(`(function(){
@@ -418,4 +412,4 @@ async function printRealPdf(cdp, pages, outFile) {
     try { fs.rmSync(FIXTURE_151, { force: true }); } catch (_) {}
     try { fs.rmSync(FIXTURE_151_PUBLIC, { force: true }); } catch (_) {}
   }
-})().catch((e) => { console.error(e); process.exit(2); });
+})().then(()=>process.exit(process.exitCode||0)).catch((e) => { console.error(e); process.exit(2); });

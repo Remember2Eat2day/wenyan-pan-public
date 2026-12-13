@@ -47,7 +47,7 @@ const {
 
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const DIST_DIR = path.join(ROOT, 'dist');
+const DIST_DIR = (process.env.NODE_ENV==='test' && process.env.WENYAN_TEST_DIST) || path.join(ROOT, 'dist');
 const VERSION = require('./package.json').version;
 // 安装包文件名白名单：只允许下载正式产物，杜绝目录穿越与任意文件读取
 const INSTALLER_RE = /^文砚判-Windows-(\d+\.\d+\.\d+)-x64\.exe$/;

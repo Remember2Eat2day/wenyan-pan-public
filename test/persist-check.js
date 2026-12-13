@@ -83,7 +83,7 @@ async function cdpAlive() {
   try { await getJSON('http://127.0.0.1:' + CDP_PORT + '/json'); return true; } catch (_) { return false; }
 }
 async function closeBrowser(proc) {
-  if (proc && !proc.killed) { try { proc.kill(); } catch (_) {} }
+  if(proc)for(let i=0;i<50 && proc.exitCode===null;i++) await sleep(100);
   // 直接 kill 浏览器进程可能来不及把 localStorage 刷到磁盘；等 CDP 真正退出，
   // 仍有残留进程时再按进程树结束，避免下一轮连到旧实例读到旧数据。
   for (let i = 0; i < 40; i++) {
@@ -141,7 +141,7 @@ async function connectPage() {
   for (let i = 0; i < 40; i++) {
     await sleep(250);
     flushed = await cdp.eval(`(function(){ try { return (JSON.parse(localStorage.getItem('answer-sheet-grader.settings.v1')||'{}').grading.questions[0].rubric.text) || ''; } catch (e) { return ''; } })()`);
-    if (flushed === MARKER_RUBRIC) break;
+    if (flushed === MARKER_RUBRIC && await cdp.eval("document.readyState==='complete' && typeof state!=='undefined'")) break;
   }
   console.log('刷新后仍在 localStorage 的评分细则:', flushed);
   try { await cdp.send('Browser.close'); } catch (_) {}

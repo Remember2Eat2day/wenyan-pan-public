@@ -402,8 +402,15 @@
     for (var k = 0; k < values.length; k++) {
       if (values[k] < threshold) { binary[k] = 1; dark++; sum += values[k]; }
     }
-    if (!dark) return { ink: 0, solidity: 0 };
     var gridCols = Math.ceil((hiX - loX) / step);
+    if (!dark) {
+      // 浅痕只触发人工检查，不直接改变答案。
+      if (adaptive) {
+        for (var m=0;m<values.length;m++) binary[m] = values[m] < paper-30 ? 1 : 0;
+        if (largestBlob(binary,gridCols)/values.length >= 0.28) return {ink:0, solidity:0, pale:true};
+      }
+      return { ink: 0, solidity: 0 };
+    }
     return {
       ink: dark / values.length,
       solidity: largestBlob(binary, gridCols) / values.length,
@@ -554,6 +561,7 @@
         // 一次采样同时拿 ink 与成片度，避免重复 getImageData。
         var sampled = cellSample(ctx, rc.x, rc.y, rc.w, rc.h, opt);
         if (sampled.invalid || Math.min(rc.w,rc.h) < 8) unreadable = true;
+        if (sampled.pale) weak = true;
         if (sampled.faint && sampled.ink >= opt.noiseInk && sampled.solidity >= opt.solidityMin) weak = true;
         scores.push(sampled.ink);
         solidities.push(sampled.solidity);

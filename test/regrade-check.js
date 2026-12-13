@@ -104,10 +104,48 @@ async function waitIdle(cdp, tries = 60) {
   await cdp.eval(`state.channel.channel = 'demo';
     window.confirm = function(){ return true; };
     state.grading.questions = [{ id: '1', type: 'ai', points: 10, standard: '标准答案甲', rubric: { text: '' } }];`);
-  await cdp.eval(`runGrading()`);
+  await cdp.eval(`for(const g of buildAllGroups())state.annotate.byGroup[annoKeyOf(g)]={1:[{qid:'1',page:1,part:1,x:.05,y:.1,w:.85,h:.8}]};runGrading()`);
   chk(await waitIdle(cdp), '整批阅卷完成回到 idle');
   chk(await cdp.eval(`state.files.every((f) => f.status === 'done' && f.result)`) === true, '两份都已阅且有结果');
 
+  const desk=await cdp.eval(`(async()=>{
+    const g=buildAllGroups()[0], q=aiQuestions()[0], f=g.files[0];
+    const api=window.WYDesk;
+    api.desk();document.querySelector('dialog.wy-desk').close();
+    api.details(g);document.querySelector('dialog.wy-desk').close();
+    api.points();document.querySelector('dialog.wy-desk').close();
+    const res=f.result;
+    await api.regrade(g,q,true);
+    const cached=res!==f.result && f.revisions.length===1;
+    const sheets=WYReports.sheets();
+    const bytes=Xlsx.build({sheets});
+    const visible=[...document.querySelectorAll('button')].map(b=>b.textContent);
+    return {cached,count:sheets.length,bytes:bytes.byteLength||bytes.size||bytes.length,
+      buttons:['学生名册','复核与抽检','综合分析与导出','评分点'].every(label=>visible.includes(label))};
+  })()`);
+  chk(desk.cached&&desk.buttons&&desk.count===10&&desk.bytes>1000,'区域缓存重判、版本备份及综合导出 '+JSON.stringify(desk));
+  const restored=await cdp.eval(`(async()=>{
+    const click=async label=>{
+      const b=Array.from(document.querySelectorAll('button')).find(b=>b.textContent===label&&b.isConnected);
+      if(!b)throw Error('missing '+label);
+      await b.onclick();
+    };
+    state.importSessionMode='reusable';
+    await click('浏览器本地任务');await click('保存本任务并开启自动保存');
+    const before=state.files[0].result.total;
+    WYDesk.reset();
+    state.files=[];
+    await click('浏览器本地任务');
+    const restore=Array.from(document.querySelectorAll('dialog[open] button')).find(b=>b.textContent==='恢复');
+    if(!restore)return false;
+    await restore.onclick();
+    await Promise.all(state.files.map(f=>awaitPreviewData(f)));
+    renderSheetList();
+    const g=buildAllGroups()[0];
+    const valid=state.files.length===2 && groupResult(g).total===before && regionsForGroup(g).length===1 && g.files[0].revisions.length===1;
+    WYDesk.reset();return valid;
+  })()`);
+  chk(restored,'IndexedDB 调用归档恢复路径后保留标注、成绩、原图与版本');
   console.log('② 列表按钮：组首页有「重新阅卷」，续页没有');
   const btnInfo = await cdp.eval(`JSON.stringify({
     count: document.querySelectorAll('.sheet-regrade').length,
@@ -150,7 +188,7 @@ async function waitIdle(cdp, tries = 60) {
   chk(af.bStatus === 'done', '他卷 B 状态未被重置');
   chk(String(af.notice).indexOf('重新阅卷结束') >= 0, '完成提示为单份文案：' + JSON.stringify(String(af.notice).slice(0, 40)));
 
-  console.log('④ 失败语义：请求级失败恢复旧成绩；服务端判分失败按 0 分覆盖（与整批一致）');
+  console.log('④ 失败语义：请求级失败恢复旧成绩；服务端判分失败也保留旧成绩');
   // ④a 请求级失败（fetch 直接 reject）：旧成绩必须恢复，不丢分
   await cdp.eval(`state.files[1].result.results[0].score = 777; state.files[1].status = 'done';
     window.__realFetch = window.fetch;
@@ -167,7 +205,7 @@ async function waitIdle(cdp, tries = 60) {
   chk(f.b === 777, '请求级失败后 B 恢复旧成绩（777，不丢分）');
   chk(f.bStatus === 'done', '请求级失败后 B 状态恢复 done');
   chk(f.a !== undefined && f.a !== 777, '他卷 A 不受失败路径影响');
-  // ④b 服务端判分失败（custom 通道不可达）：error 结果按 0 分覆盖，与整批阅卷语义一致
+  // ④b 服务端判分失败（custom 通道不可达）：原分保留，失败另记
   // runGrading 先 readChannelForm()，只改 state 会被「缺项」拦在发请求之前 → 必须填表单
   await cdp.eval(`(function(){
     document.querySelector('.seg-btn[data-channel="custom"]').click();
@@ -181,11 +219,11 @@ async function waitIdle(cdp, tries = 60) {
   const eb = await cdp.eval(`JSON.stringify({
     bStatus: state.files[1].status,
     bResultStatus: state.files[1].result ? state.files[1].result.status : null,
-    bTotal: state.files[1].result ? state.files[1].result.total : null
+    bTotal: state.files[1].result?.results[0]?.score, failed:!!state.files[1].lastFailure
   })`);
   const eb2 = JSON.parse(eb);
-  chk(eb2.bStatus === 'error' && eb2.bResultStatus === 'error', '服务端判分失败：B 标记 error（不静默保留旧分）');
-  chk(eb2.bTotal === 0, '失败卷按 0 分计（与整批阅卷语义一致）');
+  chk(eb2.bStatus==='done' && eb2.bResultStatus==='done' && eb2.failed,'旧状态保留，记录重判失败');
+  chk(eb2.bTotal===777,'重判失败不得清空已确认的成绩');
 
   console.log('⑤ 并发互斥：阅卷中再点单份/整批均被挡');
   await cdp.eval(`state.channel.channel = 'demo';

@@ -133,7 +133,7 @@
     const anchor = document.getElementById('grpModel');
     if (!anchor) return;
     const box = document.createElement('details');
-    box.className = 'set-group';
+    box.className = 'wy-policy-fold';
     box.id = 'grpPolicy';
     box.dataset.demoOnly = '';
     box.hidden = state.channel.channel === 'demo';
@@ -166,7 +166,7 @@
         <label class="field field-check"><input name="jsonMode" type="checkbox"><span>要求 JSON 对象输出（仅支持此参数的模型，纯文本抄录请关闭）</span></label>
         <small class="field-hint" role="status"></small>
       </div>`;
-    anchor.after(box);
+    anchor.querySelector('.set-body').appendChild(box);
     const get = name => box.querySelector('[name="' + name + '"]');
     const status = box.querySelector('[role="status"]');
     const show = () => {

@@ -23,6 +23,13 @@
     return '';
   }
 
+  function mismatch(rows) {
+    const subject=rows.filter(r=>!r.detail?.omr && r._category!=='objective');
+    const expected=state.grading.questions||[];
+    return expected.some(q=>Number(q.points)>0 && !subject.some(r=>String(r.qid)===String(q.id)&&+r.points===+q.points)) ||
+      (expected.length>0 && subject.some(r=>!expected.some(q=>String(q.id)===String(r.qid)))) ||
+      rows.some(r=>r.detail?.omr && state.omr?.scores?.[+r.qid-1]!=null && +state.omr.scores[+r.qid-1]!==+r.points);
+  }
   function collect() {
     const cohorts = statsCohort();
     const status = new Map();
@@ -40,6 +47,7 @@
       let reason = status.get(g.id) ?? '尚未阅卷';
       if (!reason && ((!res && state.grading.questions.length) || omr?.status==='error' ||
           (omr?.results?.length || 0)<omrIds.size || res?.status==='partial')) reason = '部分判分';
+      if (mismatch(results)) reason='题号或满分与当前设置不一致，请重阅';
       if (!reason && byKey.size!==results.length) reason = '题号重复';
       if (!reason && bad.length) reason = bad.join('、');
       const info = res || omr || {};
@@ -206,5 +214,5 @@
       toast('综合分析导出失败，请检查答卷数据与可用内存','err');
     }
   }
-  window.WYReports = {summary:()=>analyze(collect()),sheets,exportXlsx};
+  window.WYReports = {issue,incomplete:(g,rows)=>['error','partial'].includes(groupResult(g)?.status)||groupOmrResult(g)?.status==='error'||mismatch(rows)||rows.some(issue),summary:()=>analyze(collect()),sheets,exportXlsx};
 })();
