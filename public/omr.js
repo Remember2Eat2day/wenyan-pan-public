@@ -196,6 +196,11 @@
         if (x !== top && (!rival || x.ink > rival.ink)) rival = x;
       });
       var rivalInk = rival ? rival.ink : 0;
+      if (ranked.some(function (item) {
+        return item !== top && solidityOf(item) >= solidityMin && item.ink >= noiseInk && item.ink >= top.ink * 0.8;
+      })) {
+        return { status: 'uncertain', answer: '', confidence: 0, reason: '识别不确定（相邻强度的两处涂痕，请核对）' };
+      }
       return {
         status: 'single',
         answer: top.letter,
@@ -254,8 +259,13 @@
     for (var j = 0; j < letters.length; j++) {
       if (list[j] >= minRatio && solidityAt(j) >= solidityMin && list[j] >= best * weakRatio) picked.push(letters[j]);
     }
-    if (!picked.length) {
-      var blank = best < num(opt.blankInk, DEFAULT_DETECT_OPT.blankInk);
+    // 弱涂痕可能是漏读的另一个选项，不能把剩余集合直接当作确定答案。
+    var unresolved = list.some(function (v, i) {
+      return v >= num(opt.noiseInk, DEFAULT_DETECT_OPT.noiseInk) &&
+        solidityAt(i) >= solidityMin && picked.indexOf(letters[i]) < 0;
+    });
+    if (!picked.length || unresolved) {
+      var blank = !unresolved;
       return {
         answer: '', answers: [], confidence: 0,
         status: blank ? 'blank' : 'uncertain',
@@ -334,7 +344,7 @@
    * 自适应模式下取该格亮度 88 分位作背景，阈值 = 背景 - 35（钳制 90~204）。
    */
   function cellSample(ctx, x, y, w, h, opt) {
-    var empty = { ink: 0, solidity: 0 };
+    var empty = { ink: 0, solidity: 0, invalid: true };
     opt = opt || {};
     var sx = Math.max(0, Math.floor(x));
     var sy = Math.max(0, Math.floor(y));
@@ -362,12 +372,24 @@
     }
     if (!values.length) return empty;
 
-    var threshold;
+    var threshold, paper;
     if (adaptive) {
-      var sorted = values.slice().sort(function (a, b) { return a - b; });
+      // 中心全被灰色铅笔覆盖时，中心的亮度分位数会把涂痕误作纸色。
+      // 用整格高分位估计纸色，墨迹和连通度仍只从中心提取。
+      var histogram = new Uint32Array(256), size = 0;
+      for (var y0 = 0; y0 < sh; y0 += step) {
+        for (var x0 = 0; x0 < sw; x0 += step) {
+          var j = (y0 * sw + x0) * 4;
+          if (!data[j + 3]) continue;
+          histogram[Math.round(0.299 * data[j] + 0.587 * data[j+1] + 0.114 * data[j+2])]++;
+          size++;
+        }
+      }
+      if (size < Math.ceil(sw/step) * Math.ceil(sh/step) * 0.95) return empty;
       var quantile = clamp(num(opt.backgroundQuantile, DEFAULT_DETECT_OPT.backgroundQuantile), 0, 1);
-      var background = sorted[Math.floor((sorted.length - 1) * quantile)];
-      threshold = background - num(opt.backgroundOffset, DEFAULT_DETECT_OPT.backgroundOffset);
+      var rank = Math.floor((size - 1) * quantile);
+      for (paper = 0; paper < 255 && rank >= histogram[paper]; paper++) rank -= histogram[paper];
+      threshold = paper - num(opt.backgroundOffset, DEFAULT_DETECT_OPT.backgroundOffset);
       threshold = clamp(threshold,
         num(opt.minThreshold, DEFAULT_DETECT_OPT.minThreshold),
         num(opt.maxThreshold, DEFAULT_DETECT_OPT.maxThreshold));
@@ -376,15 +398,16 @@
     }
 
     var binary = new Uint8Array(values.length);
-    var dark = 0;
+    var dark = 0, sum = 0;
     for (var k = 0; k < values.length; k++) {
-      if (values[k] < threshold) { binary[k] = 1; dark++; }
+      if (values[k] < threshold) { binary[k] = 1; dark++; sum += values[k]; }
     }
     if (!dark) return { ink: 0, solidity: 0 };
     var gridCols = Math.ceil((hiX - loX) / step);
     return {
       ink: dark / values.length,
-      solidity: largestBlob(binary, gridCols) / values.length
+      solidity: largestBlob(binary, gridCols) / values.length,
+      faint: adaptive && sum / dark > 90 && paper - sum / dark < 75
     };
   }
 
@@ -524,18 +547,23 @@
       var scores = [];
       var solidities = [];
       var hasNullCell = false;
+      var weak = false, unreadable = false;
       for (var c = 0; c < cols; c++) {
         var rc = rects[r][c];
         if (!rc) { hasNullCell = true; scores.push(0); solidities.push(0); continue; }
         // 一次采样同时拿 ink 与成片度，避免重复 getImageData。
         var sampled = cellSample(ctx, rc.x, rc.y, rc.w, rc.h, opt);
+        if (sampled.invalid || Math.min(rc.w,rc.h) < 8) unreadable = true;
+        if (sampled.faint && sampled.ink >= opt.noiseInk && sampled.solidity >= opt.solidityMin) weak = true;
         scores.push(sampled.ink);
         solidities.push(sampled.solidity);
       }
-      if (hasNullCell) {
+      if (hasNullCell || unreadable || weak) {
+        var issue = hasNullCell ? '该题部分选项框定位失败' :
+          unreadable ? '选项图像缺失或尺寸过小' : '铅笔涂痕偏浅，请核对';
         out.push({
           qid: String(r + 1), answer: '', answers: [], status: 'uncertain', confidence: 0,
-          reason: '识别不确定（该题部分选项框定位失败）', scores: scores, solidities: solidities
+          reason: '识别不确定（' + issue + '）', scores: scores, solidities: solidities
         });
         continue;
       }
@@ -590,9 +618,8 @@
       var scoreNote = '';
 
       var uncertain = d.status === 'uncertain' || /识别不确定/.test(String(d.reason || ''));
-      // needsAttention：只有"答案键未填写(无法解析) / 未检测到填涂(空白·漏识别)"才驱动列表"有提示"徽标；
-      // 识别不确定、多选超限等仍写进 reasons 展示，但不亮徽标（与主观题口径一致）。
-      var needsAttention = !stdSet || (!ansSet && !uncertain);
+      // 未可靠读出的填涂统一提示教师核对，保留原计分口径。
+      var needsAttention = !stdSet || !ansSet || uncertain;
       if (!stdSet) reasons.push('答案键未填写，按 0 分计');
       if (!ansSet) {
         // 识别不确定：不猜答案，按 0 分计并附提示（复核机制已移除）。
