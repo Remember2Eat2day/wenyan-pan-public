@@ -138,38 +138,21 @@
             </div>
           </div>
 
-          <label class="field">
-            <span><span class="label-with-tip">跨栏识别方式 <span class="info-tip" tabindex="0" role="note" data-tip="自动：本地墨迹剖面检测栏数，2 栏以上逐栏识别，跨栏归属由代码按顺序确定。&#10;按标注区域识别：老师手动圈定每道题，模型只抄写，跨栏跨页归属零推理，最稳。"></span></span></span>
-            <select id="cfgColumnMode">
-              <option value="auto">自动</option>
-              <option value="segment">强制按栏</option>
-              <option value="page">整页识别</option>
-              <option value="region">按标注区域识别（最稳）</option>
-            </select>
-          </label>
 
           <div class="row-2 mt">
             <label class="field">
-              <span><span class="label-with-tip">整页压缩最长边 <span class="info-tip" tabindex="0" role="note" data-tip="越大越清晰、请求也越慢；单栏 1600 足够，多栏建议 2600 以上。"></span></span></span>
+              <span><span class="label-with-tip">本地预览最长边 <span class="info-tip" tabindex="0" role="note" data-tip="用于预览和人工标注。"></span></span></span>
               <input type="number" id="cfgMaxDim" step="100" min="600" max="4000" />
             </label>
             <label class="field">
-              <span><span class="label-with-tip">分栏裁剪最长边 <span class="info-tip" tabindex="0" role="note" data-tip="按栏识别时保留更高分辨率，多栏卷建议 2600 以上。"></span></span></span>
-              <input type="number" id="cfgColumnMaxDim" step="100" min="1200" max="4000" />
+              <span><span class="label-with-tip">题区裁剪最长边 <span class="info-tip" tabindex="0" role="note" data-tip="只识别教师圈定的题区。可画一次并套用全班。"></span></span></span>
+              <input type="number" id="cfgRegionMaxDim" step="100" min="1200" max="4000" />
             </label>
           </div>
           <div class="row-2 mt">
             <label class="field">
               <span><span class="label-with-tip">JPEG 质量 <span class="info-tip" tabindex="0" role="note" data-tip="默认 0.85，识别不清可调到 0.95。"></span></span></span>
               <input type="number" id="cfgQuality" step="0.05" min="0.4" max="1" />
-            </label>
-            <label class="field">
-              <span><span class="label-with-tip">栏检测灵敏度 <span class="info-tip" tabindex="0" role="note" data-tip="切分点太窄导致某张卡识别变差时，调高一档。"></span></span></span>
-              <select id="cfgColumnSensitivity">
-                <option value="0.5">标准</option>
-                <option value="0.35">灵敏</option>
-                <option value="0.7">保守</option>
-              </select>
             </label>
           </div>
           <label class="field field-check">
@@ -178,7 +161,6 @@
           </label>
           <div class="btn-row wrap intake-quick-actions">
             <button class="btn btn-ghost btn-sm" id="btnMaxDimHigh">提高到 2600px</button>
-            <button class="btn btn-ghost btn-sm" id="btnRedetect">重新检测栏数</button>
             <button class="btn btn-secondary btn-danger-ghost" id="btnClearFiles">清空列表</button>
             <span class="counter" id="fileCounter">0 张</span>
           </div>
@@ -563,6 +545,7 @@
       <div class="run-strip" id="runStrip">
         <div class="btn-row">
           <button class="btn btn-primary btn-next" id="btnRun">开始阅卷</button>
+          <span id="usageSummary" class="muted" aria-live="polite"></span>
           <button class="btn btn-primary btn-sm" id="btnQmarkOpen" hidden
                   title="这些题判分方式设为「人工判分」，不会发给模型；按份看裁好的作答图直接给分，给完自动并入总分与统计">人工阅卷</button>
           <button class="btn btn-ghost btn-sm" id="btnCalibration" title="正式阅卷前，抽几份让 AI 和你各自盲改、对比逐题一致率（可选，不写成绩、不拦阅卷）">试判校准（可选）</button>
@@ -930,7 +913,7 @@
                 <span>调用模式</span>
                 <select id="cfgPassMode">
                   <option value="two-pass">识别+判分（两段）</option>
-                  <option value="single">单次调用</option>
+                  <option value="single">单次调用（主模型，必要时分步）</option>
                 </select>
               </label>
             </div>
@@ -939,12 +922,12 @@
 
           <details class="set-group" id="grpRecog" data-fold="recog" data-demo-only>
             <summary>
-              <span class="label-with-tip">文字识别 <span class="info-tip" tabindex="0" role="note" data-tip="把学生手写抄成文字这一步由谁做。判分始终用「模型与调用」里的主模型；这里只影响抄录。本地 OCR 引擎不可用或不是「答题区域」模式时自动回退云端。"></span></span>
+              <span class="label-with-tip">文字识别 <span class="info-tip" tabindex="0" role="note" data-tip="把学生手写抄成文字这一步由谁做。判分始终用「模型与调用」里的主模型；这里只影响抄录。本地 OCR 引擎不可用时自动回退云端。"></span></span>
               <span class="set-sum" data-sum="recog"></span>
             </summary>
             <div class="set-body">
             <label class="field">
-              <span><span class="label-with-tip">文字识别引擎 <span class="info-tip" tabindex="0" role="note" data-tip="云端视觉模型：全部识别模式可用，答卷图片会发送给所配置的大模型接口。本地 OCR（实验性）：仅「答题区域」模式生效，答卷原图不出本机，由内置 PP-OCRv4 引擎抄录文字后，仅把文字发给模型判分；识别把握低的题会附提示，引擎不可用或非答题区域模式时自动回退云端。判分仍由大模型完成。"></span></span></span>
+              <span><span class="label-with-tip">文字识别引擎 <span class="info-tip" tabindex="0" role="note" data-tip="云端视觉模型：仅教师圈定的图片会发送给所配置的大模型接口。本地 OCR（实验性）：仅「答题区域」模式生效，文字由本机抄录，图形题仍会发送所圈作答图；识别把握低的题会附提示，引擎不可用时自动回退云端。判分仍由大模型完成。"></span></span></span>
               <select id="cfgRecognitionEngine">
                 <option value="cloud">云端视觉模型（识别+判分）</option>
                 <option value="local">本地 OCR 抄录 + 模型判分（实验性，仅答题区域模式）</option>
@@ -953,7 +936,7 @@
             </label>
             <label class="field field-check">
               <input type="checkbox" id="cfgRecogCompat" />
-              <span><span class="label-with-tip">自建模型兼容模式（逐区域单图抄录） <span class="info-tip" tabindex="0" role="note" data-tip="给自建 / 小参数视觉模型准备的兼容路径，默认关闭。开启后仅在「答题区域」模式下生效：每圈一块区域就单独请求一次、一次只发 1 张图，并且不要求模型返回 JSON，只要它把学生手写的字抄成纯文本，题号归位仍按你的圈定标注走。适合那种单图认字没问题、但一次发多张图就会把区域序号搞混的模型（例如本地部署的 OCR 模型）。代价是请求次数变多、耗时变长，可用「模型与调用」里的「并发数」加速；整页 / 分栏模式与本地 OCR 引擎不受此项影响。"></span></span></span>
+              <span><span class="label-with-tip">自建模型兼容模式（逐区域单图抄录） <span class="info-tip" tabindex="0" role="note" data-tip="给自建 / 小参数视觉模型准备的兼容路径，默认关闭。开启后仅在「答题区域」模式下生效：每圈一块区域就单独请求一次、一次只发 1 张图，并且不要求模型返回 JSON，只要它把学生手写的字抄成纯文本，题号归位仍按你的圈定标注走。适合那种单图认字没问题、但一次发多张图就会把区域序号搞混的模型（例如本地部署的 OCR 模型）。代价是请求次数变多、耗时变长，可用「模型与调用」里的「并发数」加速；本地 OCR 引擎不受此项影响。"></span></span></span>
             </label>
             <small id="recogCompatHint" class="field-hint">关闭：按常规方式识别（一批最多 8 张区域图，要求模型返回 JSON）。若你的自建模型出现「只识别出一个区域」「区域内容串到别的题」，开启此项再试。</small>
             <div class="recog-channel" id="recogChannel">
@@ -1038,7 +1021,7 @@
           </div>
           <div class="settings-image-note">
             <span>图像处理参数已统一放在「答卷导入」页</span>
-            <span class="info-tip" tabindex="0" role="note" data-tip="压缩尺寸 / JPEG 质量 / 分栏灵敏度都在「答卷导入」页配置；改动只影响之后上传的图片，已导入的图片需清空后重新导入。"></span>
+            <span class="info-tip" tabindex="0" role="note" data-tip="压缩尺寸 / JPEG 质量 / 题区裁剪尺寸都在「答卷导入」页配置；改动只影响之后上传的图片，已导入的图片需清空后重新导入。"></span>
           </div>
             </div>
           </details>
@@ -1832,7 +1815,6 @@
 <!-- 浏览器版打印根：仅打印时可见 -->
 <div id="reportPrintRoot" class="report-print-root" aria-hidden="true"></div>
 
-<script src="/columns.js"></script>
 <script src="/omr.js"></script>
 <script src="/annotator.js"></script>
 <script src="/xlsx.js"></script>
@@ -1873,6 +1855,9 @@
     <button class="link-btn" id="nhDismiss" type="button">这条不用再提醒</button>
   </div>
 </aside>
+<script src="/vision.js"></script>
 <script src="/app.js"></script>
+<script src="/recovery.js"></script>
+<script src="/policy.js"></script>
 </body>
 </html>

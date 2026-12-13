@@ -42,7 +42,7 @@ test('需留意单元格按题号列出，用顿号相连', () => {
 
 test('grader 产出 zeroReason，人工校正后由 mergedResults 清掉', () => {
   const grader = fs.readFileSync(path.join(__dirname, '..', 'src', 'grader.js'), 'utf8');
-  assert.ok(/const zeroReason = !it \? 'missing'/.test(grader), 'grader 必须按三态给出 zeroReason');
+  assert.ok(/const zeroReason = !it .*it.missing.*\? 'missing'/.test(grader), 'grader 必须按三态给出 zeroReason');
   assert.ok(/zeroReason,/.test(grader), '结果对象要带出该字段');
   assert.ok(/zeroReason: '',/.test(source), '人工校正过的题要在 mergedResults 里清空 zeroReason');
 });

@@ -179,7 +179,7 @@ function sseSend(res, event, data) {
  * 反过来说，只在这里放「换一份就可能成功」以外的码：内容审查拒绝（CONTENT_FILTERED）
  * 与上下文超长（CONTEXT_TOO_LONG）是单卷属性，加进来会让一份坏卷中止整批、续跑再撞同一堵墙。
  */
-const CHANNEL_FATAL_CODES = new Set(['CONFIG_MISSING', 'CONFIG_INVALID', 'AUTH_FAILED', 'QUOTA_EXCEEDED', 'BAD_REQUEST']);
+const CHANNEL_FATAL_CODES = new Set(['CONFIG_MISSING', 'CONFIG_INVALID', 'AUTH_FAILED', 'QUOTA_EXCEEDED', 'TPM_EXCEEDED', 'BAD_REQUEST']);
 
 /** 自定义接口开跑前的必填项检查；合格返回空串。演示通道不做校验。 */
 function channelConfigProblem(channel) {
@@ -319,14 +319,16 @@ async function runBatch(req, res, body) {
             if (sheet.__invalid) {
               result = { status: 'error', reason: '答题卡条目数据无效（缺少有效 id），已按 0 分计', items: [] };
             } else {
-              result = await analyzeSheet({
+              const measured = await require("./src/scheduler").runMeasured(() => analyzeSheet({
                 sheet,
                 channel,
                 grading,
                 qchState,
                 signal: abortController.signal,
                 logger: (m) => sseSend(res, 'log', { sheetId: sid, message: m })
-              });
+              }));
+              result = measured.result;
+              result.usage = measured.usage;
             }
           } catch (e) {
             // 取消信号触发的中止是预期行为，不算失败；其它异常转成结果，避免 worker 崩溃。

@@ -69,7 +69,8 @@
       }
     });
     const files = (Array.isArray(state.files) ? state.files : []).map((f) => ({
-      id: f.id,
+      id: f.id, sheetId:f.sheetId || f.id, sha256:f.sha256 || "",
+      revisions:clone(f.revisions || []), lastFailure:f.lastFailure || "",
       name: f.name,
       size: Number(f.size) || 0,
       status: f.status,
@@ -133,7 +134,7 @@
         grading: clone(state.grading),
         reference: clone(state.reference),
         image: clone(state.image),
-        columnMode: state.columnMode || 'auto',
+        columnMode: 'region',
         pdfPageMode: state.pdfPageMode || 'separate',
         pdfPagesPerSheet: Math.max(2, Math.min(999, Math.floor(Number(state.pdfPagesPerSheet) || 2))),
         omr: clone(state.omr),

@@ -152,84 +152,6 @@ const VISUAL_MIXED_OCR_NOTE = '【图文混合题：这一题既有文字作答�
   + '图形部分不要描述、不要转写成文字，在 note 里注明「含作图」即可】';
 
 /**
- * 多栏排版（三栏统一上传）的归属与题号规则。
- * 这是修复"跨栏题目漏读"的核心补丁：模型必须知道
- * 「一栏底部与下一栏顶部属于同一道题」以及「题号要用清单里的原样写法」。
- */
-const LAYOUT_RULES = [
-  '【版面与题号规则（非常重要）】',
-  '1) 这张答题卡可能是「一张图片里并排多个答题栏」的多栏排版（常见 2~4 栏）。一栏的底部作答很可能延续到下一栏的顶部，这属于同一道题。',
-  '2) 判断一段作答属于哪道题：找它上方最近的题号标题。如果某段文字位于某个题号标题的「上方」（即跨栏续写），它属于上一栏中尚未结束的那道题，不能归给下面的题号。',
-  '3) 同一道题的多段作答必须合并成同一条 item，答案原文用换行连接；并在 pages 写出全部页码、note 写"跨栏合并"。',
-  '4) 题号必须使用下面【题目清单】里的原样题号（例如 16）。不要自行拆成 16(1)、16（2）——一道题若含多个小问，请合并成一条 item，并在 note 里写明涉及的小问。',
-  '5) 绝不允许漏掉任何一段有字迹的作答。若实在无法确定归属，也要输出这一段，题号写清单里最接近的那一题，并在 note 里写"归属不确定，请人工核对"。'
-].join('\n');
-
-/**
- * 分栏识别提示词：一次只给模型看「一栏」，让它只做局部抄录。
- *
- * 这是把「跨栏归属」从模型手里拿走的关键：
- *   模型只需要回答一个**局部**问题——「本栏最上面那段有没有自己的题号？」，
- *   而「它属于上一栏的哪道题」这种**全局**推理交给代码按顺序规则确定性地做。
- *
- * 输出结构：
- *   head  = 本栏顶部「没有题号」的承接内容（来自上一栏末尾的那道题）
- *   items = 本栏内带题号的作答
- */
-function buildSegmentOcrMessages({ questions, segment, globalNotes = '', totalColumns = 0, subject = '', stage = '', ignoreRedInk = false }) {
-  const qlist = questions.map(questionBrief).join('\n');
-  const idx = Number(segment && segment.index) || 1;
-  const count = Number(segment && segment.count) || totalColumns || 1;
-  const page = Number(segment && segment.page) || 1;
-
-  const userText = [
-    ...subjectHead(subjectContextLine({ subject, stage, note: OCR_SUBJECT_NOTE })),
-    `你正在识别一张答题卡的**第 ${idx} 栏**（共 ${count} 栏，第 ${page} 页）。`,
-    '这张图片是从整页答题卡里裁剪出来的**单独一栏**，只需抄录这一栏里出现的内容。',
-    '',
-    '【本栏的识别要求】',
-    `1) 本栏**最顶部**可能有一段「没有题号的文字」——它是上一栏最后一道题延续到本栏的。`,
-    '   - 如果存在这样的文字：把它放进 head.text，head.has 填 true；不要给它猜题号；',
-    '   - 如果本栏开头就是题号、或者顶部是空白：head.has 填 false，head.text 留空字符串。',
-    '2) 本栏**内部**的每一道题，都要带下面【题目清单】里的原样题号；不要自行拆成 16(1)、16（2）。',
-    '3) 同一栏里同一道题如果出现多次，合并成一条 item，答案用换行连接。',
-    '4) 绝不允许漏掉任何一段有字迹的内容。实在看不清就把能确认的部分抄下来，confidence 填低，note 写明。',
-    '5) 不要输出本栏之外的任何内容。',
-    '',
-    '【题目清单】',
-    qlist || '（没有题目）',
-    '',
-    '【输出格式（只输出一个 JSON 对象，不要任何多余文字）】',
-    '{',
-    '  "head": { "has": false, "text": "", "confidence": 0.00 },',
-    '  "items": [',
-    '    { "qid": "题号", "answer": "学生作答原文", "confidence": 0.00, "note": "" }',
-    '  ]',
-    '}',
-    '',
-    '字段说明：',
-    '- head.has：本栏顶部是否存在「承接上一栏、自己没有题号」的文字；',
-    '- head.text：那段文字的原文（没有则为空字符串）；',
-    '- items：本栏内带题号的作答，按从上到下的顺序排列；',
-    '- answer：只抄录学生实际写下的内容，未作答填空字符串；',
-    '- confidence：0~1，表示你对「看清且抄录准确」的把握，看不清填 0；',
-    '- note：仅在有异常（模糊、涂改、无法辨认、跨题）时填写，没有则留空。',
-    JSON_ONLY_REMINDER
-  ].join('\n');
-
-  return [
-    { role: 'system', content: withRedInk(OCR_SYSTEM_PROMPT, RED_INK_OCR_LINE, ignoreRedInk) },
-    {
-      role: 'user',
-      content: [
-        { type: 'text', text: userText },
-        { type: 'image_url', image_url: { url: segment.dataUrl, detail: 'high' } }
-      ]
-    }
-  ];
-}
-
-/**
  * 按「答题区域」识别：每道题的答题区已经被老师圈定，模型只负责抄写。
  *
  * 这是最可靠的一条路 —— 题号与像素位置的对应关系由人确定，
@@ -372,69 +294,6 @@ function buildIdentityPlainOcrMessages(identityDataUrl, ignoreRedInk = false) {
   ];
 }
 
-/**
- * Pass 1：答题卡文字识别（支持一张答题卡多页、也支持一张图片里的多栏排版）。
- * @param {Object} params { questions, pages:[dataUrl], globalNotes, subject, stage }
- */
-function buildOcrMessages({ questions, pages, globalNotes = '', subject = '', stage = '', ignoreRedInk = false }) {
-  const qlist = questions.map(questionBrief).join('\n');
-  const imgs = (pages && pages.length ? pages : ['']).map((p) => p);
-
-  const multiPageNote = imgs.length > 1
-    ? [
-        `本答题卡共 ${imgs.length} 页，下面按页序给出图片。`,
-        '【跨页同一题的判定规则（重要）】',
-        '如果同一道题的答题区域被分页切开（上一半在第 1 页、下半在第 2 页，或第 1 页底部与第 2 页顶部属于同一题），',
-        '必须把它们当作同一道题处理：',
-        '1) 把各页的作答文字合并成一段完整答案，用换行或空格连接，不要重复、不要丢弃任何一页的内容；',
-        '2) 在该题的 pages 字段中写出它跨了哪几页，例如 [1,2]；',
-        '3) 在 note 字段中写"跨页合并"；',
-        '4) 绝不允许把跨页的同一道题当成两道不同的题输出。'
-      ].join('\n')
-    : '本答题卡只有 1 页。';
-
-  // 多栏排版（三栏统一上传）时的归属规则——这是跨栏漏读的关键补丁
-  const layoutRules = LAYOUT_RULES;
-
-  const userText = [
-    ...subjectHead(subjectContextLine({ subject, stage, note: OCR_SUBJECT_NOTE })),
-    '请识别这张答题卡图片中的作答。',
-    '',
-    multiPageNote,
-    '',
-    layoutRules,
-    '',
-    '题目清单（必须逐题出现在 items 中，即使未作答也要出现）：',
-    qlist,
-    '',
-    '输出要求（只输出 JSON 对象）：',
-    '{',
-    '  "sheet": { "grade": "", "class_name": "", "student_id": "", "student_name": "", "quality": { "blur": false, "cropped": false, "comment": "" } },',
-    '  "items": [ { "qid": "题号", "answer": "学生作答原文", "confidence": 0.00, "note": "", "pages": [1] } ]',
-    '}',
-    '',
-    '字段说明：',
-    '- sheet.grade / sheet.class_name / sheet.student_name：卷面上若写有年级、班级、姓名，按原样抄录；没有就留空字符串，不要臆测；',
-    '- answer：只抄录学生实际写下的内容；未作答填空字符串；看不清填你能确认的部分并在 note 说明。',
-    '- confidence：0~1，表示你对「看清且抄录准确」的把握；看不清或空白填 0。',
-    '- pages：该题作答出现在第几页（从 1 开始），跨页时写全部页码。',
-    '- note：仅在有异常（模糊、涂改、跨题、无法辨认、跨页/跨栏合并、归属不确定）时填写，没有则留空。',
-    '- quality：图像是否存在明显模糊/裁切/倾斜导致漏读，写在 comment 中。',
-    JSON_ONLY_REMINDER
-  ].join('\n');
-
-  const content = [{ type: 'text', text: userText }];
-  imgs.forEach((url, i) => {
-    if (imgs.length > 1) content.push({ type: 'text', text: `—— 第 ${i + 1} 页 ——` });
-    content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
-  });
-
-  return [
-    { role: 'system', content: withRedInk(OCR_SYSTEM_PROMPT, RED_INK_OCR_LINE, ignoreRedInk) },
-    { role: 'user', content }
-  ];
-}
-
 /** Pass 2：主观题按评分细则判分（仅 type=ai 的题目）。 */
 function buildAiGradingMessages({ items, globalNotes = '', materials = {}, subject = '', stage = '', images = null }) {
   // 图形作答的附图：urls 是该题圈定的全部裁图（按标注顺序），refUrl 是老师上传的参考答案图。
@@ -455,7 +314,10 @@ function buildAiGradingMessages({ items, globalNotes = '', materials = {}, subje
 
   const blocks = items.map((it) => {
     const q = it.question;
-    const rubricText = renderRubricText(q, globalNotes, materials);
+    const rubricText = renderRubricText(q, globalNotes, materials) +
+      (q.pointPlan?.length ? '\n结构化评分点 '+JSON.stringify(q.pointPlan)+
+        '。逐项原名输出 breakdown，未得分也要列出，note 引用作答证据。penalty 项以正数表示扣分，required 项为必答。'+
+        '最多取 '+(q.pickLimit||'全部')+' 项，缺必答时上限 '+(q.requiredCap??q.points)+' 分。' : '');
     const mode = pictureOf(q);
     const head = `题号：${q.id}${q.label ? `（${q.label}）` : ''}`
       + (mode === 'figure' ? '（图形作答，见附图）' : mode === 'mixed' ? '（图文混合：文字已转录，图形见附图）' : '');
@@ -589,69 +451,6 @@ function buildDeductionMessages({ items, globalNotes = '', materials = {}, subje
   return [
     { role: 'system', content: DEDUCT_SYSTEM_PROMPT },
     { role: 'user', content: userText }
-  ];
-}
-
-/** 单次调用模式：识别 + 主观题判分一起完成。 */
-function buildSinglePassMessages({ questions, pages, globalNotes = '', materials = {}, subject = '', stage = '', ignoreRedInk = false }) {
-  const qlist = questions.map(questionBrief).join('\n');
-  const imgs = (pages && pages.length ? pages : ['']).map((p) => p);
-  const aiList = questions.filter((q) => q.type === 'ai');
-  const multiPageNote = imgs.length > 1
-    ? `本答题卡共 ${imgs.length} 页，按页序给出。若同一题的答题区域跨页，请合并成一段答案并在 pages 中写明页码。`
-    : '';
-
-  const aiBlock = aiList.length
-    ? [
-        '',
-        '以下题号还需要你同时给出分数（其余题号不要给 score 字段）：',
-        ...aiList.map((q) => {
-          const rt = renderRubricText(q, globalNotes, materials);
-          return `- ${q.id}（满分 ${q.points} 分）：${q.standard}${rt ? '\n' + indent(rt, '  ') : ''}`;
-        })
-      ].join('\n')
-    : '';
-
-  const userText = [
-    ...subjectHead(subjectContextLine({
-      subject, stage,
-      note: aiList.length ? (OCR_SUBJECT_NOTE + ' ' + GRADE_SUBJECT_NOTE) : OCR_SUBJECT_NOTE
-    })),
-    '请识别这张答题卡图片中的作答' + (aiList.length ? '，并为指定题号给出分数' : '') + '。',
-    '',
-    multiPageNote,
-    '',
-    LAYOUT_RULES,
-    '',
-    '题目清单（必须逐题出现在 items 中，即使未作答也要出现）：',
-    qlist,
-    aiBlock,
-    '',
-    '输出要求（只输出 JSON 对象）：',
-    '{',
-    '  "sheet": { "grade": "", "class_name": "", "student_id": "", "student_name": "", "quality": { "blur": false, "cropped": false, "comment": "" } },',
-    '  "items": [ { "qid": "题号", "answer": "学生作答原文", "confidence": 0.00, "note": "", "pages": [1] } ]',
-    ...(aiList.length ? [', "ai": [ { "qid": "题号", "score": 0, "reason": "给分理由", "uncertain": false } ]'] : []),
-    '}',
-    '',
-    '字段说明：',
-    '- sheet.grade / sheet.class_name / sheet.student_name：卷面上若写有年级、班级、姓名，按原样抄录；没有就留空字符串，不要臆测；',
-    '- answer：只抄录学生实际写下的内容；未作答填空字符串。',
-    '- confidence：0~1，表示你对「看清且抄录准确」的把握。',
-    '- pages：该题作答出现在第几页，跨页时写全部页码。',
-    '- ai：仅对上面标注了「需要给分」的题号输出，score 在 [0, 满分] 之间，允许 0.5 分；ai 里的 qid 必须与 items 里抄录的题号逐字一致。',
-    JSON_ONLY_REMINDER
-  ].join('\n');
-
-  const content = [{ type: 'text', text: userText }];
-  imgs.forEach((url, i) => {
-    if (imgs.length > 1) content.push({ type: 'text', text: `—— 第 ${i + 1} 页 ——` });
-    content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
-  });
-
-  return [
-    { role: 'system', content: withRedInk(OCR_SYSTEM_PROMPT, RED_INK_OCR_LINE, ignoreRedInk) },
-    { role: 'user', content }
   ];
 }
 
@@ -869,16 +668,12 @@ module.exports = {
   ASSISTANT_SUBJECT_NOTE,
   KNOWLEDGE_SUBJECT_NOTE,
   buildQidDetectMessages,
-  buildOcrMessages,
-  buildSegmentOcrMessages,
   buildRegionOcrMessages,
   buildRegionPlainOcrMessages,
   buildIdentityPlainOcrMessages,
   buildAiGradingMessages,
   visualModeOf,
   buildDeductionMessages,
-  buildSinglePassMessages,
   buildReferenceRubricMessages,
   extractReferenceForQid,
-  LAYOUT_RULES
 };

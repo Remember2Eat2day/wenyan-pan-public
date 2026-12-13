@@ -69,10 +69,10 @@ test('全班全对或全错标记为无区分价值', () => {
   assert.strictEqual(rows['3'].disc, false, '有区分度');
 });
 
-test('第一份卷缺某题时，该题不进表（骨架题序不变）', () => {
+test('第一份卷缺某题时，保留其余卷出现的题号', () => {
   const groups = ['a', 'b'];
   const results = { a: [R('1', 4, 4)], b: [R('1', 4, 4), R('2', 1, 4)] };
   const rows = app.perQuestionStats(groups, (g) => results[g]);
-  assert.strictEqual(rows.length, 1, '以第一份卷的题序为骨架');
+  assert.strictEqual(rows.length, 2, '以所有卷题号并集为准');
   assert.strictEqual(String(rows[0].q.qid), '1');
 });

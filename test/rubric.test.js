@@ -20,7 +20,7 @@ const {
 } = require('../src/rubric');
 const { gradeSheet } = require('../src/grader');
 const { normalizeItems, mergeDuplicateItems } = require('../src/pipeline');
-const { buildAiGradingMessages, buildReferenceRubricMessages, buildOcrMessages } = require('../src/prompts');
+const { buildAiGradingMessages, buildReferenceRubricMessages, buildRegionOcrMessages } = require('../src/prompts');
 
 let passed = 0;
 let failed = 0;
@@ -160,9 +160,9 @@ t('参考答案生成提示词把材料作为细则依据', () => {
   assert.ok(text.includes('大量照抄原文'));
 });
 t('OCR 抄写提示词不携带材料，避免模型补全学生答案', () => {
-  const msgs = buildOcrMessages({
+  const msgs = buildRegionOcrMessages({
     questions: [{ id: '16（1）', type: 'ai', points: 6, standard: '', rubric: { text: '' } }],
-    pages: ['data:image/png;base64,AAAA'],
+    regions: [{index:1,qid:'16（1）',dataUrl:'data:image/png;base64,AAAA'}],
     globalNotes: ''
   });
   const text = JSON.stringify(msgs);

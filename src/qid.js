@@ -46,7 +46,7 @@ function parseQid(raw) {
 
   // 小问号：括号内数字，或圈码
   let sub = '';
-  const bracket = s.match(/[（(\[]\s*(\d+)\s*[)）\]]/);
+  const bracket = s.match(/^\D*\d+\s*(?:[.、]|题\s*第?)\s*(\d+)(?:问)?$/) || s.match(/[（(\[]\s*(\d+)\s*[)）\]]/);
   if (bracket) {
     sub = String(Number(bracket[1]));
   } else {

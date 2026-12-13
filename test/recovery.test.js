@@ -22,7 +22,7 @@ try {
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const call = (action, data) => handlers['wenyan-archive:' + action]({}, data);
 const recovery = (action, data) => call('recovery', { action, ...data });
-const make = (id, score) => ({ id, examName: '模拟考', apiKey: 'secret', files: [
+const make = (id, score) => ({ id, runResume:{taskId:id,status:'paused'}, examName: '模拟考', apiKey: 'secret', files: [
   { id: 's1', result: { results: [{ qid: '2', score }] }, revisions: [{ kind: 'teacher' }] }
 ] });
 function save(id) {
@@ -43,6 +43,7 @@ test('损坏 JSON 可从日志恢复，原档不被改写，密钥不入档', as
   const restored = await recovery('restore', { token: revision.token });
   assert.notEqual(restored.id, 'task1');
   const loaded = call('load-task', restored.id);
+  assert.equal(loaded.manifest.runResume.taskId, restored.id);
   assert.equal(loaded.manifest.files[0].result.results[0].score, 9);
   assert.equal(loaded.originals[0].ownerId, 's1');
   assert.equal(fs.readFileSync(file, 'utf8'), '{');
@@ -96,6 +97,8 @@ test('密钥加密往返，系统加密不可用时不降级写明文', () => {
   assert.equal(hooks.unpack(packed).recognition.apiKey, 'secret2');
   assert.equal(hooks.unpack(packed).apiKey, 'secret');
   assert.equal(hooks.pack({ ...input, rememberKey: false }).apiKey, '');
+  const unavailable = {...packed, sealedKeys:'unreadable'};
+  assert.equal(hooks.pack(hooks.unpack(unavailable)).sealedKeys,'unreadable');
   bridge.seal = () => null;
   assert.ok(!JSON.stringify(hooks.pack({ ...input, apiKey: 'secret3' })).includes('secret'));
 });

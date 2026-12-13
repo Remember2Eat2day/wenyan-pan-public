@@ -247,7 +247,9 @@ function createRecovery({ assertRoot, findTaskDir, safeSegment, dialog, configPa
           expected = read(path.join(dir, 'checksums.json'));
           if (expected.manifest !== digest(sanitize(data))) throw Error('备份清单校验失败');
         }
+        const oldId = data.id;
         data.id = 'T_' + randomUUID();
+        if (data.runResume?.taskId === oldId) data.runResume.taskId = data.id;
         data.createdAt = data.updatedAt = Date.now();
         data.examName = '恢复-' + safeSegment(data.examName, '考试').slice(0, 72);
         const group = path.join(root, data.examName);

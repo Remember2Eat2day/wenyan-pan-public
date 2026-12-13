@@ -10,9 +10,9 @@
  */
 
 const { callChat, extractJson, salvageResultItems, describeJsonFailure, LlmError } = require('./llm');
-const { buildOcrMessages, buildSegmentOcrMessages, buildAiGradingMessages, buildDeductionMessages, buildSinglePassMessages, buildRegionOcrMessages, buildRegionPlainOcrMessages, buildIdentityPlainOcrMessages, visualModeOf } = require('./prompts');
+const { buildAiGradingMessages, buildDeductionMessages, buildRegionOcrMessages, buildRegionPlainOcrMessages, buildIdentityPlainOcrMessages, visualModeOf } = require('./prompts');
 const { gradeSheet } = require('./grader');
-const { demoOcr, demoAiGrade, demoDeduction, demoSegmentOcr, demoRegionOcr } = require('./demo');
+const { demoOcr, demoAiGrade, demoDeduction, demoRegionOcr } = require('./demo');
 const { ensureRubric, mentionsDeduction } = require('./rubric');
 const { buildQidIndex, matchQid, parseQid, normalizeQid, QID_MODE_TEXT } = require('./qid');
 const { ocrDataUrl, localOcrAvailable } = require('./ocr-local');
@@ -180,6 +180,34 @@ function mergeDuplicateItems(items) {
  * @param {String} qid 模型返回的题号原文
  * @returns {Object|null} 命中的 item，未命中返回 null
  */
+function gradeMatches(list, items, targets, field, log) {
+  const valid = new Set(targets.map(t => String(t.id).trim()));
+  const selected = new Map();
+  for (const r of list) {
+    if (!r || r[field] == null) continue;
+    const raw = String(r.qid ?? r.id ?? r.question ?? '').trim();
+    const key = normalizeQid(raw);
+    const exact = items.filter(i => i.qid === raw);
+    const normalized = items.filter(i => normalizeQid(i.qid) === key);
+    const family = items.filter(i => parseQid(i.qid).base === parseQid(raw).base);
+    const pool = exact.length ? exact : normalized.length ? normalized : family;
+    const rank = exact.length ? 3 : normalized.length ? 2 : 1;
+    if (!key || pool.length !== 1 || !valid.has(pool[0].qid)
+      || (rank === 1 && parseQid(raw).sub && parseQid(pool[0].qid).sub)) {
+      for (const it of pool) if (valid.has(it.qid)) it.scoreConflict = true;
+      log('题号无法唯一对应本组，未写入：' + raw.slice(0,40));
+      continue;
+    }
+    const it = pool[0], old = selected.get(it);
+    if (old) {
+      it.scoreConflict = true;
+      if (old.rank >= rank) continue;
+    }
+    selected.set(it, {it,r,rank});
+  }
+  return [...selected.values()];
+}
+
 function findItemByQid(items, qid) {
   const list = Array.isArray(items) ? items : [];
   if (!list.length) return null;
@@ -279,13 +307,14 @@ function normalizeItems(rawItems, questions) {
       qidModes: [hit.mode],
       headFrom: it.headFrom || '',
       failed: !!it.failed,
+      missing: !!it.missing, failed: !!it.failed,
       regionCount: it.regionCount || 0,
       // 单次调用模式下模型会把分数一起返回：这里保留原文，交给 grader 统一解析。
       // 早一步 Number() 会让「3.5分」变成 NaN，最后被静默记 0 分（v1.7.7 审计 A2）。
       aiScore: it.score === undefined || it.score === null ? null
         : (typeof it.score === 'number' ? it.score : String(it.score).slice(0, 40)),
       aiReason: it.reason ? String(it.reason).slice(0, 300) : '',
-      aiBreakdown: null,
+      aiBreakdown: normalizeBreakdown(it.breakdown),
       aiDeduction: null,
       aiDeductionReason: ''
     });
@@ -296,7 +325,7 @@ function normalizeItems(rawItems, questions) {
   for (const q of questions) {
     const qid = String(q.id).trim();
     if (!merged.some((i) => i.qid === qid)) {
-      merged.push({ qid, rawQid: qid, qidMode: 'exact', qidNote: '', answer: '', confidence: 0, note: '模型未返回该题结果', uncertain: true, pages: [1], merged: false, fragments: 1, sourceQids: [qid], qidModes: [], aiScore: null, aiReason: '', aiBreakdown: null, aiDeduction: null, aiDeductionReason: '' });
+      merged.push({ missing: true, qid, rawQid: qid, qidMode: 'exact', qidNote: '', answer: '', confidence: 0, note: '模型未返回该题结果', uncertain: true, pages: [1], merged: false, fragments: 1, sourceQids: [qid], qidModes: [], aiScore: null, aiReason: '', aiBreakdown: null, aiDeduction: null, aiDeductionReason: '' });
     }
   }
   return { items: merged, unknownQids, unassigned };
@@ -317,141 +346,6 @@ function normalizeBreakdown(raw) {
 }
 
 /**
- * 把「逐栏识别」的结果按顺序确定性地合并。
- *
- * 这是根治跨栏漏读的核心：模型只负责回答一个**局部**问题
- * （「本栏顶部那段有没有自己的题号」），而「它属于上一栏的哪道题」
- * 这种**跨栏归属**由这里的顺序规则决定 —— 同样的输入永远得到同样的结果。
- *
- * 合并规则：
- *   1) 每一栏的 head（无题号、承接上一栏的内容）→ 归入**上一栏最后一道有题号的题**；
- *   2) 同一题号在多栏出现 → 合并作答（这正是"答题区被栏位切开"的情形）；
- *   3) 没有题号、也无处可归 → 记入 unassigned，**绝不丢弃**。
- *
- * @param {Array} segmentResults [{ segment:{page,index,count}, head:{has,text,confidence}, items:[...] }]
- * @param {Array} questions 题目清单
- */
-function mergeSegmentResults(segmentResults, questions) {
-  const list = Array.isArray(questions) ? questions : [];
-  const index = buildQidIndex(list.map((q) => q.id));
-  const items = [];
-  const unassigned = [];
-  const byQid = new Map();
-  let lastItem = null;   // 承接目标：上一条有题号的 item
-
-  (segmentResults || []).forEach((sr) => {
-    const seg = (sr && sr.segment) || {};
-    const segName = '第' + (seg.page || 1) + '页 第' + (seg.index || 1) + '栏';
-
-    // 1) 本栏顶部的承接内容
-      const head = (sr && sr.head) || {};
-    if (head.has && String(head.text || '').trim()) {
-      const text = String(head.text).trim();
-      if (lastItem) {
-        lastItem.answer = mergeAnswers(lastItem.answer, text);
-        lastItem.confidence = Math.min(
-          Number(lastItem.confidence) || 0,
-          Number(head.confidence) || 0
-        );
-        lastItem.merged = true;
-        lastItem.fragments = (lastItem.fragments || 1) + 1;
-        lastItem.headFrom = segName;
-        const pg = Number(seg.page) || 1;
-        if (Array.isArray(lastItem.pages)) {
-          if (lastItem.pages.indexOf(pg) < 0) lastItem.pages.push(pg);
-          lastItem.pages.sort((a, b) => a - b);
-        }
-      } else {
-        unassigned.push({
-          qid: '（' + segName + '开头）',
-          answer: text.slice(0, 500),
-          note: '本栏开头有承接内容，但前面没有可归属的题目',
-          confidence: Number(head.confidence) || 0
-        });
-      }
-    }
-
-    // 2) 本栏内带题号的作答
-    ((sr && sr.items) || []).forEach((it) => {
-      if (!it) return;
-      const rawQid = String(it.qid ?? it.id ?? '').trim();
-      // 兼容模型用 text / content 等字段名回填答案
-      const answer = it.answer !== undefined && it.answer !== null ? it.answer
-        : (it.text !== undefined && it.text !== null ? it.text
-          : (it.content !== undefined && it.content !== null ? it.content : ''));
-      const text = String(answer || '');
-
-      if (!rawQid) {
-        // 模型没给题号：能归上一题就归，否则记未归属（绝不静默丢弃）
-        if (text.trim() && lastItem) {
-          lastItem.answer = mergeAnswers(lastItem.answer, text);
-          lastItem.merged = true;
-        } else if (text.trim()) {
-          unassigned.push({
-            qid: '（' + segName + ' 无题号）',
-            answer: text.slice(0, 500),
-            note: '模型未给出题号，请人工核对',
-            confidence: 0
-          });
-        }
-        return;
-      }
-
-      const hit = matchQid(rawQid, index);
-      const qid = hit ? hit.qid : rawQid;
-      const exist = byQid.get(qid);
-      if (exist) {
-        // 同一题在多栏出现 → 合并作答
-        exist.answer = mergeAnswers(exist.answer, text);
-        exist.confidence = Math.min(
-          Number(exist.confidence) || 0,
-          clampConfidence(it.confidence)
-        );
-        exist.merged = true;
-        exist.fragments = (exist.fragments || 1) + 1;
-        if (exist.sourceQids.indexOf(rawQid) < 0) exist.sourceQids.push(rawQid);
-        const pg2 = Number(seg.page) || 1;
-        if (Array.isArray(exist.pages) && exist.pages.indexOf(pg2) < 0) {
-          exist.pages.push(pg2);
-          exist.pages.sort((a, b) => a - b);
-        }
-        if (it.note) {
-          const notes = String(exist.note || '').split('；').map((x) => x.trim()).filter(Boolean);
-          if (notes.indexOf(String(it.note).trim()) < 0) {
-            exist.note = (notes.concat([String(it.note).trim()])).join('；').slice(0, 300);
-          }
-        }
-        lastItem = exist;
-      } else {
-        const item = {
-          qid,
-          rawQid,
-          sourceQids: [rawQid],
-          qidMode: hit ? hit.mode : 'unmatched',
-          qidNote: hit ? (QID_MODE_TEXT[hit.mode] || '') : '题号不在清单中',
-          answer: text,
-          confidence: clampConfidence(it.confidence),
-          note: it.note ? String(it.note).slice(0, 300) : '',
-          uncertain: false,
-          pages: [Number(seg.page) || 1],
-          merged: false,
-          fragments: 1,
-          headFrom: ''
-        };
-        byQid.set(qid, item);
-        items.push(item);
-        lastItem = item;
-      }
-    });
-  });
-
-  return { items, unassigned };
-}
-
-/**
- * 逐栏调用大模型识别（每栏一次独立请求，模型只做局部抄录）。
- */
-/**
  * 识别专用通道：若配置了 channel.recognition（baseUrl / apiKey / model 任一非空），
  * 返回一个仅覆盖这几项的浅拷贝通道，供「文字识别 / 抄录」请求使用；判分、扣分、助手仍用主通道。
  * 三项都留空则原样返回主通道（行为不变）。
@@ -462,7 +356,14 @@ function recognitionChannel(channel) {
     return channel;
   }
   const merged = Object.assign({}, channel);
-  if (String(rc.baseUrl || '').trim()) merged.baseUrl = rc.baseUrl.trim();
+  if (channel.policy?.recognition) merged.policy = channel.policy.recognition;
+  if (String(rc.baseUrl || '').trim()) {
+    merged.baseUrl = rc.baseUrl.trim();
+    merged.endpoint = '';
+    let sameHost = false;
+    try { sameHost = new URL(channel.endpoint || channel.baseUrl).origin === new URL(merged.baseUrl).origin; } catch (_) {}
+    if (!sameHost) { merged.apiKey = ''; merged.extraHeaders = ''; merged.extraBody = ''; }
+  }
   if (String(rc.model || '').trim()) merged.model = rc.model.trim();
   if (String(rc.apiKey || '').trim()) merged.apiKey = rc.apiKey.trim();
   return merged;
@@ -478,7 +379,7 @@ function recognitionChannel(channel) {
 
 /** 允许按题覆盖的通道字段（白名单，其余全部继承主通道）。 */
 const QUESTION_CHANNEL_FIELDS = [
-  'channel', 'baseUrl', 'apiKey', 'model', 'endpoint', 'authType',
+  'policy', 'channel', 'baseUrl', 'apiKey', 'model', 'endpoint', 'authType',
   'extraHeaders', 'extraBody', 'temperature', 'maxTokens', 'timeoutMs', 'maxRetries'
 ];
 const QUESTION_RULE_LIMIT = 20;
@@ -530,8 +431,7 @@ function parseQuestionChannelRules(raw) {
     if (over.maxRetries !== undefined) over.maxRetries = num(over.maxRetries, 2, 0, 5);
     const name = str(item.name, 40).trim() || parsed.key;
     // 组数上限：多条规则指向同一接入时只算一组，仍受 4 组约束
-    const sig = [over.channel, over.baseUrl, over.endpoint, over.model, over.apiKey,
-      over.authType, over.extraHeaders, over.extraBody].map((v) => (v === undefined ? '' : String(v))).join('');
+    const sig = JSON.stringify(over);
     if (!sigs.includes(sig) && sigs.length >= QUESTION_ACCESS_GROUP_LIMIT) continue;
     if (!sigs.includes(sig)) sigs.push(sig);
     out.push({ qid: parsed.raw || qid, parsed, name, channel: over, sig });
@@ -641,57 +541,6 @@ async function askGradingGroup({ mainChannel, group, messages, pushLog, label, s
   }
 }
 
-async function ocrSegments({ segments, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, signal = null, subject = '', stage = '', ignoreRedInk = false }) {
-  const list = segments || [];
-  const results = new Array(list.length).fill(null);
-  const errors = [];
-  let cursor = 0;
-  const limit = Math.max(1, Math.min(Number(concurrency) || 2, 8));
-
-  const workers = [];
-  for (let w = 0; w < limit; w++) {
-    workers.push((async () => {
-      while (cursor < list.length) {
-        const i = cursor++;
-        const seg = list[i];
-        try {
-          const messages = buildSegmentOcrMessages({
-            questions,
-            segment: seg,
-            globalNotes,
-            subject,
-            stage,
-            ignoreRedInk,
-            totalColumns: list.length
-          });
-          const res = await callChat(channel, messages, {
-            timeoutMs: channel.timeoutMs,
-            maxRetries: channel.maxRetries,
-            logger: (m) => logger(m),
-            label: '识别第' + (seg.page || 1) + '页第' + (seg.index || 1) + '栏',
-            signal
-          });
-          const parsed = extractJson(res.content);
-          results[i] = {
-            segment: seg,
-            head: (parsed && parsed.head) || { has: false, text: '', confidence: 0 },
-            items: (parsed && Array.isArray(parsed.items)) ? parsed.items : [],
-            raw: String(res.content).slice(0, 6000)
-          };
-        } catch (err) {
-          errors.push({
-            segment: '第' + (seg.page || 1) + '页 第' + (seg.index || 1) + '栏',
-            message: err && err.message ? err.message : String(err)
-          });
-          results[i] = { segment: seg, head: { has: false, text: '', confidence: 0 }, items: [], raw: '', error: err && err.message ? err.message : String(err) };
-        }
-      }
-    })());
-  }
-  await Promise.all(workers);
-  return { results, errors };
-}
-
 /**
  * 按「答题区域」识别：把圈好的区域分批发给模型，然后按标注顺序确定性归位。
  *
@@ -700,7 +549,7 @@ async function ocrSegments({ segments, channel, questions, globalNotes = '', log
  *
  * @returns {{ results:Array, errors:Array, raw:string, identity:Object|null, unassigned:Array }}
  */
-async function ocrRegions({ regions, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, batchSize = 8, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false }) {
+async function ocrRegions({ joint, regions, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, batchSize = 8, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false }) {
   const list = (regions || []).filter((r) => r && r.dataUrl);
   const results = [];
   const errors = [];
@@ -743,6 +592,10 @@ async function ocrRegions({ regions, channel, questions, globalNotes = '', logge
             ignoreRedInk,
             identityDataUrl: bi === 0 ? identityDataUrl : ''
           });
+          if (joint) {
+            messages[0].content = '先按区域忠实抄录，随后按题评分。只返回一个 JSON 对象，禁止自行改变区域对应题号。';
+            messages[1].content.push({type:'text',text:joint.text});
+          }
           const res = await callChat(channel, messages, {
             timeoutMs: channel.timeoutMs,
             maxRetries: channel.maxRetries,
@@ -751,9 +604,12 @@ async function ocrRegions({ regions, channel, questions, globalNotes = '', logge
             signal
           });
           const parsed = extractJson(res.content);
+          if (joint && Array.isArray(parsed?.grades)) joint.grades = parsed.grades;
           const batchRaw = String(res.content === undefined || res.content === null ? '' : res.content).slice(0, 6000);
           if (bi === 0 && parsed && parsed.sheet) identity = identityFromSheetMeta(parsed.sheet);
-          const arr = parsed && Array.isArray(parsed.results) ? parsed.results : [];
+          const arr = parsed && Array.isArray(parsed.results) ? parsed.results : salvageResultItems(
+            res.content.replace(/"region"\s*:/g,'"qid":"region","region":')).filter(r=>r.region!=null);
+          if (!Array.isArray(parsed?.results) && arr.length) logger('识别返回 JSON 结构不完整，已启用逐项抢救');
           const parseFailed = !parsed || typeof parsed !== 'object';
           if (parseFailed) {
             const diag = describeJsonFailure(res.content);
@@ -838,7 +694,7 @@ async function ocrRegions({ regions, channel, questions, globalNotes = '', logge
           const msg = err && err.message ? err.message : String(err);
           errors.push({
             batch: bi + 1,
-            message: msg,
+            code: err.code, message: msg,
             regions: numbered.map((x) => x.index)
           });
           // ★ 批次失败也要为每块区域生成显式结果。
@@ -1081,7 +937,7 @@ async function ocrRegionsPlain({ regions, channel, globalNotes = '', logger = ()
           logger(`单图抄录 区域${regionIndex}（第${r.qid}题）完成：${answer.length} 字，${Date.now() - t0}ms`);
         } catch (err) {
           const msg = err && err.message ? err.message : String(err);
-          errors.push({ batch: 'plain', message: '区域 ' + regionIndex + '（第 ' + r.qid + ' 题）识别失败：' + msg.slice(0, 120), regions: [regionIndex] });
+          errors.push({code:err.code, batch: 'plain', message: '区域 ' + regionIndex + '（第 ' + r.qid + ' 题）识别失败：' + msg.slice(0, 120), regions: [regionIndex] });
           results[i] = Object.assign({}, base, {
             answer: '', confidence: 0, note: '该区域识别失败（' + msg.slice(0, 120) + '）',
             failed: true, engine: 'plain', raw: ''
@@ -1299,7 +1155,7 @@ function mergeRegionResults(regionResults, regions, questions) {
       qidNote: '',
       answer: '',
       confidence: 0,
-      note: '未圈定答题区域',
+      note: '未圈定答题区域', missing: true,
       uncertain: true,
       pages: [1],
       merged: false,
@@ -1332,14 +1188,13 @@ function collectVisualImages(questions, sheet) {
   if (!list.length) return [];
   const byQid = new Map();
   (Array.isArray(sheet && sheet.regions) ? sheet.regions : []).forEach((r) => {
-    const key = String((r && r.qid) || '').trim();
+    const key = normalizeQid(r && r.qid);
     if (!key || !r.dataUrl) return;
     if (!byQid.has(key)) byQid.set(key, []);
     byQid.get(key).push(r.dataUrl);
   });
-  const pageUrls = (Array.isArray(sheet && sheet.pages) ? sheet.pages : []).filter(Boolean);
   return list.map((q) => {
-    const urls = byQid.get(String(q.id).trim()) || pageUrls;
+    const urls = byQid.get(normalizeQid(q.id)) || [];
     if (!urls.length) return null;
     const refUrl = typeof q.refImage === 'string' && /^data:image\//.test(q.refImage) ? q.refImage : '';
     return { qid: String(q.id), urls, refUrl };
@@ -1379,23 +1234,20 @@ async function analyzeSheet(params) {
     ? null : buildQuestionChannelIndex(grading.questionChannels);
   const startedAt = Date.now();
 
-  // 一份答题卡可能有多页（续页），pages 顺序即页序
-  const pages = Array.isArray(sheet.pages) && sheet.pages.length ? sheet.pages.filter(Boolean) : (sheet.dataUrl ? [sheet.dataUrl] : []);
-
-  // 分栏片段：前端已按「栏」裁好并排好序（第1页第1栏 → 第1页第2栏 → … → 第2页第1栏）
-  const segments = Array.isArray(sheet.segments) ? sheet.segments.filter((s) => s && s.dataUrl) : [];
-  const useSegments = sheet.columnMode === 'segment' && segments.length > 0;
-
-  // 答题区域（人工圈定）：每块区域已绑定题号，模型只负责抄写，归属零推理
-  const regions = Array.isArray(sheet.regions) ? sheet.regions.filter((r) => r && r.dataUrl) : [];
-  const useRegions = sheet.columnMode === 'region' && regions.length > 0;
+  const regions = (Array.isArray(sheet.regions) ? sheet.regions : [])
+    .filter(r => r && r.dataUrl && String(r.qid ?? '').trim() &&
+      questions.some(q => normalizeQid(q.id) === normalizeQid(r.qid)));
+  if (!regions.length || (sheet.columnMode && sheet.columnMode !== 'region')) {
+    return {sheetId:sheet.id, name:sheet.name, status:'error', results:[],
+      error:{code:'REGIONS_REQUIRED',message:'仅支持教师标注的答题区，请先圈定题目并检查题号。'}};
+  }
 
   const base = {
     sheetId: sheet.id,
     name: sheet.name,
-    pageCount: Number(sheet.pageCount) || pages.length,
-    columnCount: useRegions ? regions.length : (useSegments ? segments.length : 1),
-    columnMode: useRegions ? 'region' : (useSegments ? 'segment' : 'page'),
+    pageCount: Number(sheet.pageCount) || 1,
+    columnCount: regions.length,
+    columnMode: 'region',
     status: 'pending',
     error: null,
     studentId: '',
@@ -1415,18 +1267,19 @@ async function analyzeSheet(params) {
   };
 
   try {
+    if (channel.passMode === 'single') pushLog('原单次调用设置下，区域抄录后按主模型合并判分，按题指定接入不生效');
+    const jointTargets=questions.filter(q=>q.type==='ai' && regions.some(r=>normalizeQid(r.qid)===normalizeQid(q.id)));
+    const joint = channel.passMode==='single' && jointTargets.length && !jointTargets.some(q=>q.visual) &&
+      regions.length<=8 && !channel.recogCompat && channel.recognitionEngine!=='local' ?
+      {grades:[], text: '完成抄录后按以下规则基于各区域对应原文独立判分。'+
+        buildAiGradingMessages({items:jointTargets.map(question=>({question,answer:'见本题区域',confidence:1})),
+          globalNotes,materials,subject,stage})[1].content+
+        '\n合并输出格式覆盖前文：保留 sheet 与区域 results，判分结果单独放入 grades 数组，每题一条含 qid、score、reason 和 breakdown。'} : null;
     let parsed = null;
     let rawText = '';
     let segUnassigned = [];
 
-    // 本地 OCR 引擎（实验性）目前只覆盖「答题区域」模式：题目区域由老师圈定、
-    // 归属零推理，本地引擎只负责抄字。整页/分栏模式需要版面推理，仍走云端视觉模型。
-    if (channel.recognitionEngine === 'local' && channel.channel !== 'demo' && !useRegions) {
-      pushLog('已选择本地 OCR 引擎，但当前为' + (useSegments ? '分栏' : '整页') + '识别模式（本地引擎暂只支持答题区域模式），本次仍使用云端视觉模型识别');
-      base.recognitionEngine = 'cloud';
-    }
-
-    if (useRegions) {
+    {
       /* ================= 按答题区域识别模式（人工圈定，零推理归位） ================= */
       const qCount = regions.length;
       const qidCount = new Set(regions.map((r) => String(r.qid || '').trim())).size;
@@ -1436,7 +1289,14 @@ async function analyzeSheet(params) {
       let identity = null;
       const wantLocal = channel.recognitionEngine === 'local';
       const localOk = wantLocal ? localOcrAvailable() : { available: false, reason: '' };
-      if (channel.channel === 'demo') {
+      if (sheet.cachedItems && questions.length===1 && !questions[0].visual &&
+          sheet.cachedItems.length===1 && normalizeQid(sheet.cachedItems[0]?.qid)===normalizeQid(questions[0].id) &&
+          typeof sheet.cachedItems[0].answer==='string') {
+        const cached=sheet.cachedItems[0];
+        regResults=[{qid:questions[0].id,regionIndex:1,answer:cached.answer,
+          confidence:clampConfidence(cached.confidence),note:'沿用本题已识别原文'}];
+        base.recognitionEngine='cached';
+      } else if (channel.channel === 'demo') {
         pushLog('演示通道：使用内置离线模拟数据，不发起任何外部请求');
         regResults = demoRegionOcr({ sheetName: sheet.name, questions, regions });
         identity = identityFromSheetMeta(demoOcr({ sheetName: sheet.name, questions, pages: [] }).sheet);
@@ -1457,7 +1317,7 @@ async function analyzeSheet(params) {
         }
         // 自建模型兼容模式：逐区域单图、只要纯文本抄录，绕开小模型的多图序号与 JSON 短板
         const useCompat = channel.recogCompat === true;
-        const recogChan = recognitionChannel(channel);
+        const recogChan = channel.passMode==='single' ? channel : recognitionChannel(channel);
         if (useCompat) {
           pushLog('已开启自建模型兼容模式：每块区域单独识别（一次只发 1 张图、只抄纯文本，不要求 JSON）' +
             (channel.concurrency > 1 ? `，并发 ${channel.concurrency}` : ''));
@@ -1475,7 +1335,7 @@ async function analyzeSheet(params) {
               identityDataUrl: sheet.identityDataUrl || '',
               signal
             })
-          : await ocrRegions({
+          : await ocrRegions({ joint,
               regions,
               channel: recogChan,
               questions,
@@ -1506,9 +1366,13 @@ async function analyzeSheet(params) {
         base.className = identity.className;
       }
 
+      if (!regResults.length || regResults.every(r=>r.failed)) {
+        const err=base.regionErrors?.[0];
+        throw Object.assign(new Error(err?.message||'本卷区域均未识别成功'),{code:err?.code||'OCR_FAILED'});
+      }
       const merged = mergeRegionResults(regResults, regions, questions);
       parsed = { sheet: identity || {}, items: merged.items };
-      segUnassigned = merged.unassigned;
+      segUnassigned = segUnassigned.concat(merged.unassigned || []);
       rawText = regResults
         .map((r) => '--- 区域 ' + r.regionIndex + '（第 ' + r.qid + ' 题，第 ' + r.part + ' 块）---\n' + (r.raw || '(无返回)'))
         .join('\n\n');
@@ -1527,104 +1391,6 @@ async function analyzeSheet(params) {
       const failedCount = regResults.filter((r) => r.failed).length;
       pushLog(`区域识别完成：${qidCount} 道题、${qCount} 块区域，其中 ${filled} 块抄录到内容` +
         (failedCount ? `；⚠ ${failedCount} 块识别失败（已按 0 分计并附提示，未误判为未圈定）` : ''));
-    } else if (useSegments) {
-      /* ================= 分栏识别模式（确定性合并） ================= */
-      pushLog(`采用分栏识别：共 ${segments.length} 栏（${segments.map((s) => (s.page || 1) + '页第' + (s.index || 1) + '栏').join('、')}），逐栏识别后按顺序合并`);
-
-      let segResults = [];
-      if (channel.channel === 'demo') {
-        pushLog('演示通道：使用内置离线模拟数据，不发起任何外部请求');
-        segResults = demoSegmentOcr({ sheetName: sheet.name, questions, segments });
-      } else {
-        const out = await ocrSegments({
-          segments,
-          channel: recognitionChannel(channel),
-          questions,
-          globalNotes,
-          subject,
-          stage,
-          ignoreRedInk,
-          logger: (m) => pushLog(m),
-          concurrency: channel.concurrency,
-          signal
-        });
-        segResults = out.results;
-        if (out.errors.length) {
-          pushLog(`注意：${out.errors.length} 栏识别失败（${out.errors.map((e) => e.segment).join('、')}），这些栏的内容未能识别，请人工核对`);
-          base.segmentErrors = out.errors;
-        }
-      }
-
-      const merged = mergeSegmentResults(segResults, questions);
-      parsed = { sheet: {}, items: merged.items };
-      segUnassigned = merged.unassigned;
-      rawText = segResults
-        .map((r) => '--- 第' + (r.segment.page || 1) + '页 第' + (r.segment.index || 1) + '栏 ---\n' + (r.raw || '(无返回)'))
-        .join('\n\n');
-      base.columnResults = segResults.map((r) => ({
-        page: r.segment.page || 1,
-        index: r.segment.index || 1,
-        count: r.segment.count || 0,
-        itemCount: (r.items || []).length,
-        hasHead: !!(r.head && r.head.has),
-        headLen: String((r.head && r.head.text) || '').length,
-        error: r.error || ''
-      }));
-      const totalSegItems = segResults.reduce((s, r) => s + (r.items || []).length, 0);
-      pushLog(`分栏识别完成：${totalSegItems} 条作答，合并为 ${merged.items.length} 道题`);
-    } else if (channel.channel === 'demo') {
-      pushLog('演示通道：使用内置离线模拟数据，不发起任何外部请求');
-      const demo = demoOcr({ sheetName: sheet.name, questions, pages });
-      parsed = { sheet: demo.sheet, items: demo.items };
-      rawText = demo.raw;
-    } else {
-      const messages =
-        channel.passMode === 'single'
-          ? buildSinglePassMessages({ questions, pages, globalNotes, materials, subject, stage, ignoreRedInk })
-          : buildOcrMessages({ questions, pages, globalNotes, subject, stage, ignoreRedInk });
-      pushLog(
-        pages.length > 1
-          ? `调用大模型：第 1 步 文字识别（共 ${pages.length} 页，跨页题目需合并）`
-          : '调用大模型：第 1 步 文字识别'
-      );
-      // 整页识别：两段模式下这一步是纯文字识别，可用识别专用通道；单次调用模式识别与判分合一，仍用主通道。
-      const recogChan = channel.passMode === 'single' ? channel : recognitionChannel(channel);
-      const res = await callChat(recogChan, messages, {
-        timeoutMs: channel.timeoutMs,
-        maxRetries: channel.maxRetries,
-        logger: (m) => pushLog(m),
-        label: '识别',
-        signal
-      });
-      rawText = res.content;
-      parsed = extractJson(res.content);
-      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) {
-        // L3 逐项抢救：整份非法或解析降级只捞到内层小对象（无 items 数组）时，
-        // 从原文里逐个平衡片段解析含题号的单题条目，能捞多少是多少，
-        // 捞不到的题会走「模型未返回该题结果」按 0 分计并附提示，而非全卷报废。
-        const salvagedItems = salvageResultItems(res.content);
-        if (salvagedItems.length) {
-          parsed = Object.assign({}, (parsed && typeof parsed === 'object' ? parsed : {}), { items: salvagedItems });
-          pushLog(`识别返回 JSON 结构不完整，已启用逐项抢救：捞回 ${salvagedItems.length} 条作答（未捞回的题按 0 分计并附提示）`);
-        }
-      }
-      if (!parsed || typeof parsed !== 'object') {
-        const diag = describeJsonFailure(res.content);
-        let hint = '';
-        if (diag.looksTruncated) {
-          hint = '；看起来输出被截断了（花括号 ' + diag.openBraces + ' 开 / ' + diag.closeBraces + ' 闭），请把「最大 Token」调大到 4096 以上';
-        } else if (diag.noJsonObject) {
-          hint = '；模型没有返回 JSON 对象，而是纯文本/说明文字（花括号 ' + diag.openBraces + ' 开 / ' + diag.closeBraces + ' 闭）。请查看下方「模型原始返回」，并确认模型支持图片输入、已要求只输出 JSON；推理模型可先把「最大 Token」调到 4096 以上再试';
-          if (diag.reasoningLike) {
-            hint += '；这看起来是模型把思考过程写进了返回内容，建议关闭“思考/推理”模式或换用能稳定输出 JSON 的模型';
-          }
-        } else if (diag.hasFence) {
-          hint = '；返回内容含代码块标记但仍无法提取，请检查代码块内是否是合法 JSON';
-        }
-        const err = new LlmError('BAD_RESPONSE', '模型返回内容无法解析为 JSON，本卷按 0 分计' + hint);
-        err.details = Object.assign({ source: '整页识别' }, diag);
-        throw err;
-      }
     }
 
     const sheetMeta = parsed.sheet || {};
@@ -1651,13 +1417,15 @@ async function analyzeSheet(params) {
     base.items = items;
 
     /* ---------- 第 2 步：主观题按评分细则判分 ---------- */
-    const aiQuestions = questions.filter((q) => q.type === 'ai');
+    const aiQuestions = questions.filter(q => {
+      const it = items.find(i=>normalizeQid(i.qid)===normalizeQid(q.id));
+      return q.type==='ai' && it && !it.missing && !it.failed && (q.visual || String(it.answer||'').trim()) && (!q.visual || visualImages.some(img=>img.qid===String(q.id)));
+    });
     if (aiQuestions.length) {
       if (channel.channel === 'demo') {
         pushLog('演示通道：模拟主观题按细则判分');
         const aiResults = demoAiGrade({ sheetName: sheet.name, questions: aiQuestions, items });
-        for (const r of aiResults) {
-          const it = findItemByQid(items, r.qid);
+        for (const {r,it} of gradeMatches(aiResults, items, aiQuestions, 'score', pushLog)) {
           if (it) {
             it.aiScore = r.score;
             it.aiReason = r.reason;
@@ -1665,28 +1433,16 @@ async function analyzeSheet(params) {
             it.aiBreakdown = r.breakdown || null;
           }
         }
-      } else if (channel.passMode === 'single') {
-        const aiResults = Array.isArray(parsed.ai) ? parsed.ai : [];
-        for (const r of aiResults) {
-          const it = findItemByQid(items, r.qid);
-          if (it && r.score !== undefined) {
-            it.aiScore = r.score; // 原样交给 grader：「3.5分」这类文本在这里 Number() 会变成 NaN
-            it.aiReason = r.reason ? String(r.reason) : '';
-            it.uncertain = !!r.uncertain;
-            it.aiCertainty = Number.isFinite(Number(r.certainty)) ? Number(r.certainty) : null;
-          }
-        }
-        logUnmatchedQids(aiResults, items, '主观题判分', pushLog);
-        pushLog('主观题分数来自单次调用返回');
-        if (parseQuestionChannelRules(grading.questionChannels).length) {
-          pushLog('提示：「调用模式」为单次调用时，识别与判分合并为一次请求，按题指定接入不生效，本卷仍由主模型判分');
-        }
       } else {
         pushLog('调用大模型：第 2 步 主观题按评分细则判分');
+        for (const {r,it} of gradeMatches(joint?.grades||[],items,aiQuestions,'score',pushLog)) {
+          if (!it || require('./grader').earnedScore(r.score)===null) continue;
+          Object.assign(it,{aiScore:r.score,aiReason:String(r.reason||''),aiBreakdown:normalizeBreakdown(r.breakdown),uncertain:!!r.uncertain});
+        }
         const aiTargets = aiQuestions
           .map((q) => {
             const it = findItemByQid(items, q.id);
-            return it ? { question: q, answer: it.answer, confidence: it.confidence } : null;
+            return it && it.aiScore==null ? { question: q, answer: it.answer, confidence: it.confidence } : null;
           })
           .filter(Boolean);
         if (aiTargets.length) {
@@ -1709,6 +1465,7 @@ async function analyzeSheet(params) {
               deadRules: qchDead
             });
             if (err) {
+              if (group.items.length===questions.length || signal?.aborted) throw err;
               pushLog(`主观题判分失败（${err.code || 'ERROR'}：${err.message}），相关题按 0 分计并附提示`);
               continue;
             }
@@ -1733,10 +1490,7 @@ async function analyzeSheet(params) {
               const parsedKeys = parsed2 && typeof parsed2 === 'object' ? Object.keys(parsed2).join('、') : '（无）';
               pushLog(`主观题判分返回为空，相关题按 0 分计并附提示（解析出的顶层字段：${parsedKeys}；原文预览：${String(diag.preview || '').slice(0, 200)}）`);
             }
-            for (const r of list) {
-              // 抢救解析捞回的条目可能用 id / question 作题号字段，与 normalizeItems 一致兼容
-              const rqid = r.qid !== undefined ? r.qid : (r.id !== undefined ? r.id : r.question);
-              const it = findItemByQid(items, rqid);
+            for (const {r,it} of gradeMatches(list, items, items2.map(t => t.question), 'score', pushLog)) {
               if (it && r.score !== undefined) {
                 it.aiScore = r.score; // 同上：保留原文，由 grader 统一解析并标注不可解析
                 it.aiReason = r.reason ? String(r.reason) : '';
@@ -1752,6 +1506,24 @@ async function analyzeSheet(params) {
       }
     }
 
+    for (const it of items) {
+      const flags=regions.filter(r=>normalizeQid(r.qid)===normalizeQid(it.qid))
+        .flatMap(r=>Array.isArray(r.warnings)?r.warnings:[]);
+      if (flags.length) {it.imageIssue=[...new Set(flags)].join('，').slice(0,200);it.uncertain=true;}
+    }
+    for (const q of aiQuestions) {
+      const it=findItemByQid(items,q.id);
+      if (!it || signal?.aborted) continue;
+      await require('./second-read').assess(q,it,channel.channel==='demo'?{}:channel,async(c,label)=>{
+        const messages=buildAiGradingMessages({items:[{question:q,answer:it.answer,confidence:it.confidence}],
+          globalNotes,materials,subject,stage,images:visualImages.filter(im=>im.qid===String(q.id))});
+        const res=await callChat(c,messages,{signal,label,logger:pushLog,timeoutMs:c.timeoutMs,maxRetries:c.maxRetries});
+        const list=extractJson(res.content)?.results;
+        if(!Array.isArray(list)||list.length!==1||normalizeQid(list[0].qid)!==normalizeQid(q.id)) throw new Error('复评题号不一致');
+        return {...list[0],breakdown:normalizeBreakdown(list[0].breakdown)};
+      });
+    }
+    if (signal?.aborted) throw Object.assign(new Error('已停止'),{code:'ABORTED'});
     /* ---------- 第 3 步：规则打分（先算基础分） ---------- */
     let graded = gradeSheet(questions, items, rubric);
 
@@ -1816,8 +1588,7 @@ async function analyzeSheet(params) {
                   pushLog(`扣分判定 JSON 无法整体解析，已启用逐项抢救：捞回 ${salvaged3.length} 条结果`);
                 }
               }
-              for (const r of list3) {
-                const it = findItemByQid(items, r.qid);
+              for (const {r,it} of gradeMatches(list3, items, items3.map(t => t.question), 'deduction', pushLog)) {
                 if (it && r.deduction !== undefined) {
                   it.aiDeduction = Math.max(0, Number(r.deduction) || 0);
                   it.aiDeductionReason = r.reason ? String(r.reason) : '';
@@ -1836,6 +1607,8 @@ async function analyzeSheet(params) {
       }
     }
 
+  if (graded.results.length && graded.results.every(r=>r.gradeMissing || r.zeroReason==='missing'))
+    throw Object.assign(new Error('没有有效判分结果'),{code:'NO_GRADES'});
   base.status = 'done';
   base.results = graded.results;
   base.total = graded.total;
@@ -1854,11 +1627,11 @@ async function analyzeSheet(params) {
   base.status = 'error';
   base.error = { code, message, details: err && err.details ? err.details : null };
   base.elapsedMs = Date.now() - startedAt;
-  // 复核机制已移除（用户要求）：识别失败时全卷按 0 分计，逐题附醒目提示，不再拦截
+  // 失败保留抄录，供教师核查或仅重试判分。
   const fallback = gradeSheet(
     questions,
-    questions.map((q) => ({
-      qid: q.id,
+    base.items || questions.map((q) => ({
+      missing:true, qid: q.id,
       answer: '',
       confidence: 0,
       note: `识别失败：${message}，全卷按 0 分计，请核对后重跑或手工改分`,
@@ -1909,8 +1682,6 @@ module.exports = {
   mergeDuplicateItems,
   mergeAnswers,
   splitSubparts,
-  mergeSegmentResults,
-  ocrSegments,
   ocrRegions,
   ocrRegionsLocal,
   ocrRegionsPlain,

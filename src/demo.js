@@ -191,38 +191,6 @@ function demoDeduction({ sheetName, items }) {
  * 模拟「分栏识别」：把题目按栏均分，并让每一栏的第一题承接上一栏末尾的内容，
  * 用来验证「确定性合并」是否正确（跨栏续写的内容必须接回上一栏的最后一题）。
  */
-function demoSegmentOcr({ sheetName, questions, segments }) {
-  const list = segments || [];
-  const n = Math.max(1, list.length);
-  const rand = mulberry32(hashString((sheetName || 'demo') + 'seg') + 991);
-  const per = Math.max(1, Math.ceil(questions.length / n));
-  const results = [];
-
-  for (let i = 0; i < n; i++) {
-    const seg = list[i];
-    const slice = questions.slice(i * per, (i + 1) * per);
-    const items = slice.map((q) => ({
-      qid: q.id,
-      answer: standardToText(q.standard),
-      confidence: Number((0.86 + rand() * 0.13).toFixed(2)),
-      note: ''
-    }));
-
-    // 本栏顶部的承接内容：来自上一栏最后一道题
-    let head = { has: false, text: '', confidence: 0 };
-    if (i > 0 && i * per < questions.length) {
-      head = { has: true, text: '（续写自上一栏）', confidence: 0.88 };
-    }
-
-    results.push({ segment: seg, head, items, raw: JSON.stringify({ head, items }) });
-  }
-  return results;
-}
-
-/**
- * 模拟「按答题区域识别」：区域已由老师绑定题号，模型只需要抄写。
- * 这里按区域序号稳定地产出内容，用于验证「零推理归位」链路是否通畅。
- */
 function demoRegionOcr({ sheetName, questions, regions }) {
   const list = regions || [];
   const rand = mulberry32(hashString((sheetName || 'demo') + 'region') + 991);
@@ -248,4 +216,4 @@ function demoRegionOcr({ sheetName, questions, regions }) {
   });
 }
 
-module.exports = { demoOcr, demoAiGrade, demoDeduction, demoSegmentOcr, demoRegionOcr };
+module.exports = { demoOcr, demoAiGrade, demoDeduction, demoRegionOcr };

@@ -13,15 +13,19 @@
   let last;
   function pack(channel) {
     if (!channel || typeof channel !== 'object') return channel;
-    const out = { ...channel, apiKey: '', recognition: { ...channel.recognition, apiKey: '' } };
+    const out = { ...channel, extraHeaders:'', apiKey: '', recognition: { ...channel.recognition, apiKey: '' } };
     delete out.sealedKeys;
     const primary = channel.apiKey || '';
     const recognition = channel.recognition?.apiKey || '';
-    if (!channel.rememberKey || (!primary && !recognition)) {
+    const headers = channel.extraHeaders || '';
+    if (channel.sealedKeys && channel.rememberKey && !primary && !recognition && !headers) {
+      return {...out, sealedKeys:channel.sealedKeys};
+    }
+    if (!channel.rememberKey || (!primary && !recognition && !headers)) {
       last = null;
       return out;
     }
-    const value = JSON.stringify({ primary, recognition });
+    const value = JSON.stringify({ primary, recognition, headers });
     try {
       const sealed = last?.value === value ? last.sealed : vault.seal(value);
       if (!sealed) throw Error();
@@ -44,10 +48,11 @@
         const value = vault.open(channel.sealedKeys);
         const keys = JSON.parse(value);
         out.apiKey = keys.primary;
+        out.extraHeaders = keys.headers ?? channel.extraHeaders ?? '';
         out.recognition.apiKey = keys.recognition;
       } catch (_) {
         out.apiKey = out.recognition.apiKey = '';
-        out.rememberKey = false;
+        out.sealedKeys = channel.sealedKeys;
         warn();
       }
     }
@@ -62,8 +67,8 @@
       const value = JSON.parse(localStorage.getItem(key) || 'null');
       let changed = false;
       for (const item of Array.isArray(value) ? value : [value]) {
-        if (item?.channel?.apiKey || item?.channel?.recognition?.apiKey) {
-          item.channel = pack(item.channel);
+        if (item?.channel?.apiKey || item?.channel?.recognition?.apiKey || item?.channel?.extraHeaders) {
+          item.channel = pack(unpack(item.channel));
           changed = true;
         }
       }
