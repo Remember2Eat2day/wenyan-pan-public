@@ -380,7 +380,7 @@ async function ta(name, fn) {
       assert.strictEqual(out.reply, '已收到');
       assert.strictEqual(seen.enable_thinking, false);
       assert.ok(!Object.prototype.hasOwnProperty.call(seen, 'response_format'));
-    } finally { srv.close(); }
+    } finally { await new Promise(resolve => srv.close(resolve)); }
   });
 
   await ta('纯文字回复能拿到可用于界面的诊断', async () => {
@@ -399,9 +399,9 @@ async function ta(name, fn) {
       assert.strictEqual(out.reply, '我已了解你的需求', '纯文字回复应原样展示');
       assert.ok(out.diagnostics && out.diagnostics.text.indexOf('纯文字') >= 0);
       assert.ok(out.diagnostics.text.indexOf('原文预览：我已了解你的需求') >= 0);
-    } finally { srv.close(); }
+    } finally { await new Promise(resolve => srv.close(resolve)); }
   });
 
   console.log(`\n结果：${passed} 通过 / ${failed} 失败`);
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;
 })();
