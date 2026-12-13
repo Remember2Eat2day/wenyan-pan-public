@@ -146,6 +146,28 @@ async function waitIdle(cdp, tries = 60) {
     WYDesk.reset();return valid;
   })()`);
   chk(restored,'IndexedDB 调用归档恢复路径后保留标注、成绩、原图与版本');
+  const trial=await cdp.eval(`(async()=>{
+    const gs=buildAllGroups(),before=JSON.stringify(gs.map(groupResult));
+    openCalibrationModal();
+    const cal=state.calibration;
+    cal.selected=gs.map(g=>g.id);
+    cal.human=Object.fromEntries(gs.map(g=>[g.id,{'1':4}]));
+    cal.step=2;renderCalibration();
+    await runCalibrationAi();
+    if(!cal.aiDone)return {failed:'initial'};
+    cal.step=3;renderCalibration();
+    const q=state.grading.questions[0],source=q.standard;
+    const find=s=>Array.from(document.querySelectorAll('#calibrationBody button')).find(b=>b.textContent.includes(s));
+    document.querySelector('#calibrationBody textarea').value='试判修订，按证据评分';
+    await find('采用编辑框').onclick();
+    await find('同一批样本').onclick();
+    const ok=cal.aiDone&&cal.step===3&&cal.before?.['1']?.valid===2&&q.standard===source&&
+      q.rubric.text==='试判修订，按证据评分'&&JSON.stringify(gs.map(groupResult))===before&&
+      gs.every(g=>cal.human[g.id]['1']===4&&cal.ai[g.id]);
+    closeCalibrationModal();
+    return {ok};
+  })()`);
+  chk(trial.ok,'试判修订保留答案、原样本、教师分和正式成绩');
   console.log('② 列表按钮：组首页有「重新阅卷」，续页没有');
   const btnInfo = await cdp.eval(`JSON.stringify({
     count: document.querySelectorAll('.sheet-regrade').length,
