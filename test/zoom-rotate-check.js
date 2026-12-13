@@ -47,11 +47,16 @@ class Cdp {
   }
 }
 
+// 断言计数：这些套件以前只 print 一句散文汇总，门禁的「零断言即不通过」会把它们
+// 全读成假绿灯（2026-12-11 浏览器档首跑实测）。ck() 让每条断言自己报数。
+let checks = 0;
+function ck(cond, msg) { if (!cond) throw new Error(msg); checks++; return true; }
+
 (async () => {
   const targets = await getJSON(`http://127.0.0.1:${CDP_PORT}/json`);
   const page = targets.find((t) => t.type === 'page' && (t.url === APP_URL || t.url.startsWith('about:blank')))
     || targets.find((t) => t.type === 'page');
-  if (!page) throw new Error('未找到页面目标');
+  ck(!(!page), '未找到页面目标');
   const cdp = await Cdp.connect(page.webSocketDebuggerUrl);
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
@@ -103,7 +108,7 @@ class Cdp {
       label: document.querySelector('#annoZoomLabel').textContent};
   })()`);
   console.log('缩放画框:', JSON.stringify(zoomResult));
-  if (zoomResult.zoom !== 2 || zoomResult.label !== '200%') throw new Error('缩放未生效');
+  ck(!(zoomResult.zoom !== 2 || zoomResult.label !== '200%'), '缩放未生效');
   if (Math.abs(zoomResult.x - 0.10) > 0.02 || Math.abs(zoomResult.y - 0.20) > 0.02
     || Math.abs(zoomResult.w - 0.30) > 0.02 || Math.abs(zoomResult.h - 0.40) > 0.02) {
     throw new Error('缩放后画框坐标错位：期望 0.10/0.20/0.30/0.40，实际 ' + JSON.stringify(zoomResult));
@@ -116,8 +121,7 @@ class Cdp {
     return {same: JSON.stringify(annoCurrentRegions()) === before, zoom: stageZoom('anno')};
   })()`);
   console.log('复位坐标不变:', JSON.stringify(resetCheck));
-  if (!resetCheck.same) throw new Error('缩放复位后标注坐标被改变');
-
+  ck(!(!resetCheck.same), '缩放复位后标注坐标被改变');
   // 2) 旋转不错位：记录旋转前标注坐标与图片宽高，右转 90°，验证坐标按公式变换、宽高交换
   const rot = await cdp.eval(`(async () => {
     const f = state.files[0];
@@ -135,7 +139,7 @@ class Cdp {
     };
   })()`);
   console.log('旋转坐标:', JSON.stringify(rot));
-  if (!rot.swapped) throw new Error('旋转后宽高未交换');
+  ck(!(!rot.swapped), '旋转后宽高未交换');
   if (Math.abs(rot.after.x - rot.expect.x) > 0.02 || Math.abs(rot.after.y - rot.expect.y) > 0.02
     || Math.abs(rot.after.w - rot.expect.w) > 0.02 || Math.abs(rot.after.h - rot.expect.h) > 0.02) {
     throw new Error('旋转后标注坐标未同步变换：' + JSON.stringify(rot));
@@ -161,10 +165,9 @@ class Cdp {
     return m.files.map(f => f.rotation);
   })()`);
   console.log('快照 rotation:', JSON.stringify(persisted));
-  if (!persisted.every((r) => typeof r === 'number')) throw new Error('rotation 未随任务快照存档');
-
+  ck(!(!persisted.every((r) => typeof r === 'number')), 'rotation 未随任务快照存档');
   const errors = await cdp.eval(`(function(){ return window.__pageErrors || []; })()`);
   console.log('页面错误:', Array.isArray(errors) && errors.length ? errors.join(' | ') : '无');
-  console.log('\n✅ 通过：缩放不错位、复位坐标不变、旋转坐标同步变换、多选批量旋转、rotation 存档均正常');
+  console.log('\n✅ 通过 ' + checks + ' 项，失败 0 项：缩放不错位、复位坐标不变、旋转坐标同步变换、多选批量旋转、rotation 存档均正常');
   cdp.ws.close();
 })().catch((e) => { console.error('❌ 失败：' + (e && e.message ? e.message : e)); process.exit(1); });

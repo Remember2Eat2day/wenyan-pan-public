@@ -10,7 +10,7 @@
  */
 
 const { callChat, extractJson, salvageResultItems, describeJsonFailure, LlmError } = require('./llm');
-const { buildOcrMessages, buildSegmentOcrMessages, buildAiGradingMessages, buildDeductionMessages, buildSinglePassMessages, buildRegionOcrMessages, buildRegionPlainOcrMessages, buildIdentityPlainOcrMessages } = require('./prompts');
+const { buildOcrMessages, buildSegmentOcrMessages, buildAiGradingMessages, buildDeductionMessages, buildSinglePassMessages, buildRegionOcrMessages, buildRegionPlainOcrMessages, buildIdentityPlainOcrMessages, visualModeOf } = require('./prompts');
 const { gradeSheet } = require('./grader');
 const { demoOcr, demoAiGrade, demoDeduction, demoSegmentOcr, demoRegionOcr } = require('./demo');
 const { ensureRubric, mentionsDeduction } = require('./rubric');
@@ -280,7 +280,10 @@ function normalizeItems(rawItems, questions) {
       headFrom: it.headFrom || '',
       failed: !!it.failed,
       regionCount: it.regionCount || 0,
-      aiScore: it.score === undefined || it.score === null ? null : Number(it.score),
+      // 单次调用模式下模型会把分数一起返回：这里保留原文，交给 grader 统一解析。
+      // 早一步 Number() 会让「3.5分」变成 NaN，最后被静默记 0 分（v1.7.7 审计 A2）。
+      aiScore: it.score === undefined || it.score === null ? null
+        : (typeof it.score === 'number' ? it.score : String(it.score).slice(0, 40)),
       aiReason: it.reason ? String(it.reason).slice(0, 300) : '',
       aiBreakdown: null,
       aiDeduction: null,
@@ -481,7 +484,8 @@ const QUESTION_CHANNEL_FIELDS = [
 const QUESTION_RULE_LIMIT = 20;
 /** 一份卷子最多拆成「主通道 + 4 个指定接入」共 5 次判分请求；超出部分的规则直接丢弃。 */
 const QUESTION_ACCESS_GROUP_LIMIT = 4;
-/** 确定性失败（配置/鉴权/额度类）：同一批里后续答卷不再重复请求该接入，直接走主通道。 */
+/** 确定性失败（配置/鉴权/额度类）：同一批里后续答卷不再重复请求该接入，直接走主通道。
+ *  CONTENT_FILTERED / CONTEXT_TOO_LONG 不在其列——那是单份卷的问题，不该让整个接入被拉黑。 */
 const RULE_FATAL_CODES = new Set(['CONFIG_MISSING', 'CONFIG_INVALID', 'AUTH_FAILED', 'QUOTA_EXCEEDED', 'BAD_REQUEST', 'NOT_FOUND']);
 
 function str(v, max) { return String(v === undefined || v === null ? '' : v).slice(0, max) }
@@ -637,7 +641,7 @@ async function askGradingGroup({ mainChannel, group, messages, pushLog, label, s
   }
 }
 
-async function ocrSegments({ segments, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, signal = null, subject = '', stage = '' }) {
+async function ocrSegments({ segments, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, signal = null, subject = '', stage = '', ignoreRedInk = false }) {
   const list = segments || [];
   const results = new Array(list.length).fill(null);
   const errors = [];
@@ -657,6 +661,7 @@ async function ocrSegments({ segments, channel, questions, globalNotes = '', log
             globalNotes,
             subject,
             stage,
+            ignoreRedInk,
             totalColumns: list.length
           });
           const res = await callChat(channel, messages, {
@@ -695,7 +700,7 @@ async function ocrSegments({ segments, channel, questions, globalNotes = '', log
  *
  * @returns {{ results:Array, errors:Array, raw:string, identity:Object|null, unassigned:Array }}
  */
-async function ocrRegions({ regions, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, batchSize = 8, identityDataUrl = '', signal = null, subject = '', stage = '' }) {
+async function ocrRegions({ regions, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, batchSize = 8, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false }) {
   const list = (regions || []).filter((r) => r && r.dataUrl);
   const results = [];
   const errors = [];
@@ -735,6 +740,7 @@ async function ocrRegions({ regions, channel, questions, globalNotes = '', logge
             globalNotes,
             subject,
             stage,
+            ignoreRedInk,
             identityDataUrl: bi === 0 ? identityDataUrl : ''
           });
           const res = await callChat(channel, messages, {
@@ -1020,7 +1026,7 @@ function identityFromText(text) {
  *
  * @param {Object} params { regions, channel, globalNotes, logger, concurrency, identityDataUrl, signal }
  */
-async function ocrRegionsPlain({ regions, channel, globalNotes = '', logger = () => {}, concurrency = 2, identityDataUrl = '', signal = null, subject = '', stage = '' }) {
+async function ocrRegionsPlain({ regions, channel, globalNotes = '', logger = () => {}, concurrency = 2, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false }) {
   const list = (regions || []).filter((r) => r && r.dataUrl);
   const results = new Array(list.length).fill(null);
   const rawParts = new Array(list.length).fill('');
@@ -1051,7 +1057,8 @@ async function ocrRegionsPlain({ regions, channel, globalNotes = '', logger = ()
             region: { qid: r.qid, part: base.part, partCount: base.partCount, dataUrl: r.dataUrl },
             globalNotes,
             subject,
-            stage
+            stage,
+            ignoreRedInk
           }), {
             timeoutMs: channel.timeoutMs,
             maxRetries: channel.maxRetries,
@@ -1090,7 +1097,7 @@ async function ocrRegionsPlain({ regions, channel, globalNotes = '', logger = ()
   let identity = null;
   if (identityDataUrl) {
     try {
-      const res = await callChat(channel, buildIdentityPlainOcrMessages(identityDataUrl), {
+      const res = await callChat(channel, buildIdentityPlainOcrMessages(identityDataUrl, ignoreRedInk), {
         timeoutMs: channel.timeoutMs,
         maxRetries: 0,
         logger: (m) => logger(m),
@@ -1309,12 +1316,44 @@ function mergeRegionResults(regionResults, regions, questions) {
  * 分析单张答题卡。
  * @param {Object} params { sheet:{id,name,dataUrl,segments,regions}, channel, grading:{questions,...}, logger }
  */
+/**
+ * 收集图形作答题的判分附图。
+ *
+ * 学生图：region 模式把该题圈定的**全部**裁图按标注顺序取回（一块都不能少——
+ * 只发第一块会让"左边写方程式、右边画装置"这类题的另一半静默不判）；
+ * 没有裁图时退回整页图（页模式下一份卡通常 1~2 页，全发，不做截断）。
+ * 参考图：老师在题编辑器上传的 `q.refImage`（dataURL，随 snapshot.grading 一起归档）。
+ * 一张图都取不到的题不进列表——提示词因此不会附图形题规则，非图形卷逐字不变。
+ *
+ * @returns {Array<{qid: string, urls: string[], refUrl: string}>}
+ */
+function collectVisualImages(questions, sheet) {
+  const list = Array.isArray(questions) ? questions.filter((q) => q && q.visual) : [];
+  if (!list.length) return [];
+  const byQid = new Map();
+  (Array.isArray(sheet && sheet.regions) ? sheet.regions : []).forEach((r) => {
+    const key = String((r && r.qid) || '').trim();
+    if (!key || !r.dataUrl) return;
+    if (!byQid.has(key)) byQid.set(key, []);
+    byQid.get(key).push(r.dataUrl);
+  });
+  const pageUrls = (Array.isArray(sheet && sheet.pages) ? sheet.pages : []).filter(Boolean);
+  return list.map((q) => {
+    const urls = byQid.get(String(q.id).trim()) || pageUrls;
+    if (!urls.length) return null;
+    const refUrl = typeof q.refImage === 'string' && /^data:image\//.test(q.refImage) ? q.refImage : '';
+    return { qid: String(q.id), urls, refUrl };
+  }).filter(Boolean);
+}
+
 async function analyzeSheet(params) {
   const { sheet, channel, grading, logger = () => {}, signal = null } = params;
   const questions = (Array.isArray(grading.questions) ? grading.questions : []).map((q) => {
     ensureRubric(q);
     // 服务端兜底归一化：即使前端传来遗留值（如 essay），判分链路也按合法类型执行
     q.type = normalizeQuestionType(q.type);
+    // 图形作答档位同样归一：历史快照里的布尔 true 归到 'figure'，非法值归到 ''
+    if (q) q.visual = visualModeOf(q);
     return q;
   });
   const materials = grading.materials && typeof grading.materials === 'object' ? grading.materials : {};
@@ -1327,6 +1366,11 @@ async function analyzeSheet(params) {
   // 任一为空则提示词里整行不出现，未填卷子的行为与旧版本一致。
   const subject = String(grading.subject || '');
   const stage = String(grading.stage || '');
+  /* 忽略老师红笔批改（1.7.7）：由「答卷导入 → 忽略红笔批改」开关控制，默认关闭 */
+  const ignoreRedInk = !!grading.ignoreRedInk;
+  /* 图形作答题（理科结构式 / 受力图 / 函数图像 / 系谱图）：识别阶段只登记画没画，
+   * 判分阶段必须把学生原图交给模型，否则图在中间一步就被压成乱码文字。 */
+  const visualImages = collectVisualImages(questions, sheet);
   // 按题指定接入（1.3.1）：qchState 由服务端按「一批」传入，记下本批已确认连不通的
   // 指定接入，后续答卷不再逐份重复失败请求。单次调用模式下识别与判分已合并为一次
   // 请求，没有独立判分请求可换模型，规则在该模式下不生效。
@@ -1425,6 +1469,7 @@ async function analyzeSheet(params) {
               globalNotes,
               subject,
               stage,
+              ignoreRedInk,
               logger: (m) => pushLog(m),
               concurrency: channel.concurrency,
               identityDataUrl: sheet.identityDataUrl || '',
@@ -1437,6 +1482,7 @@ async function analyzeSheet(params) {
               globalNotes,
               subject,
               stage,
+              ignoreRedInk,
               logger: (m) => pushLog(m),
               concurrency: channel.concurrency,
               identityDataUrl: sheet.identityDataUrl || '',
@@ -1497,6 +1543,7 @@ async function analyzeSheet(params) {
           globalNotes,
           subject,
           stage,
+          ignoreRedInk,
           logger: (m) => pushLog(m),
           concurrency: channel.concurrency,
           signal
@@ -1533,8 +1580,8 @@ async function analyzeSheet(params) {
     } else {
       const messages =
         channel.passMode === 'single'
-          ? buildSinglePassMessages({ questions, pages, globalNotes, materials, subject, stage })
-          : buildOcrMessages({ questions, pages, globalNotes, subject, stage });
+          ? buildSinglePassMessages({ questions, pages, globalNotes, materials, subject, stage, ignoreRedInk })
+          : buildOcrMessages({ questions, pages, globalNotes, subject, stage, ignoreRedInk });
       pushLog(
         pages.length > 1
           ? `调用大模型：第 1 步 文字识别（共 ${pages.length} 页，跨页题目需合并）`
@@ -1623,9 +1670,10 @@ async function analyzeSheet(params) {
         for (const r of aiResults) {
           const it = findItemByQid(items, r.qid);
           if (it && r.score !== undefined) {
-            it.aiScore = Number(r.score);
+            it.aiScore = r.score; // 原样交给 grader：「3.5分」这类文本在这里 Number() 会变成 NaN
             it.aiReason = r.reason ? String(r.reason) : '';
             it.uncertain = !!r.uncertain;
+            it.aiCertainty = Number.isFinite(Number(r.certainty)) ? Number(r.certainty) : null;
           }
         }
         logUnmatchedQids(aiResults, items, '主观题判分', pushLog);
@@ -1654,7 +1702,7 @@ async function analyzeSheet(params) {
             const { res: res2, err } = await askGradingGroup({
               mainChannel: channel,
               group,
-              messages: () => buildAiGradingMessages({ items: items2, globalNotes, materials, subject, stage }),
+              messages: () => buildAiGradingMessages({ items: items2, globalNotes, materials, subject, stage, images: visualImages }),
               pushLog,
               label: group.rule ? ('判分·第' + group.rules.map((r) => r.qid).join('、') + '题') : '判分',
               signal,
@@ -1690,9 +1738,10 @@ async function analyzeSheet(params) {
               const rqid = r.qid !== undefined ? r.qid : (r.id !== undefined ? r.id : r.question);
               const it = findItemByQid(items, rqid);
               if (it && r.score !== undefined) {
-                it.aiScore = Number(r.score);
+                it.aiScore = r.score; // 同上：保留原文，由 grader 统一解析并标注不可解析
                 it.aiReason = r.reason ? String(r.reason) : '';
                 it.uncertain = !!r.uncertain;
+                it.aiCertainty = Number.isFinite(Number(r.certainty)) ? Number(r.certainty) : null;
                 it.aiBreakdown = normalizeBreakdown(r.breakdown);
               }
             }
@@ -1839,6 +1888,7 @@ async function analyzeSheet(params) {
 
 module.exports = {
   analyzeSheet,
+  collectVisualImages,
   recognitionChannel,
   parseQuestionChannelRules,
   buildQuestionChannelIndex,

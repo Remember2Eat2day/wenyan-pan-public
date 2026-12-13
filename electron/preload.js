@@ -27,6 +27,25 @@ contextBridge.exposeInMainWorld('WenyanReport', {
   exportPdf: (payload) => ipcRenderer.invoke('wenyan-report:export', payload)
 });
 
+// 桌面版自绘窗口键（1.4.2）：原生标题栏去掉后，最小化 / 最大化 / 关闭由顶栏按钮触发。
+// 浏览器版没有这个对象，界面据此保持隐藏。
+contextBridge.exposeInMainWorld('WenyanWindow', {
+  available: true,
+  minimize: () => ipcRenderer.send('wenyan-win:minimize'),
+  toggleMaximize: () => ipcRenderer.send('wenyan-win:toggle-maximize'),
+  close: () => ipcRenderer.send('wenyan-win:close'),
+  getState: () => ipcRenderer.invoke('wenyan-win:get-state'),
+  onMaxState: (cb) => ipcRenderer.on('wenyan-win:max-state', (_e, maximized) => cb(!!maximized))
+});
+
+// 参考答案图取图（1.7.13）：唤起系统截图 + 读一次剪贴板图像。
+// 浏览器版没有这个对象，界面据此隐藏「截图」按钮，粘贴与拖拽不受影响。
+contextBridge.exposeInMainWorld('WenyanCapture', {
+  available: true,
+  snip: () => call('wenyan-capture:snip'),
+  clipboardImage: (opts) => call('wenyan-capture:clipboard-image', opts)
+});
+
 contextBridge.exposeInMainWorld('WenyanArchive', {
   available: true,
   getConfig: () => call('wenyan-archive:get-config'),

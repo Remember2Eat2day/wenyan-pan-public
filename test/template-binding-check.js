@@ -143,7 +143,9 @@ function chk(cond, msg) {
       local: JSON.parse(localStorage.getItem('answer-sheet-grader.anno-template-binding.v1') || '{}').T_BIND_TEST && 'yes',
       scheduled: window.__sched,
       decodeCalls: window.__decodeCalls,
-      hint: document.getElementById('annoBindHint').textContent
+      hint: document.getElementById('annoBindHint').textContent,
+      hintHidden: document.getElementById('annoBindHint').hidden,
+      activeTpl: ((document.querySelector('.anno-tpl.active') || {}).textContent) || ''
     });
   })()`));
   chk(applied.byGroupKeys.length === 2 && applied.byGroupKeys.every(Boolean), '套用到全部写入全部 2 份逻辑卡的标注（含未加载页）');
@@ -151,7 +153,9 @@ function chk(cond, msg) {
   chk(applied.stored === 'tplA' && applied.local === 'yes', '绑定同时持久化到内存索引与 localStorage');
   chk(applied.scheduled >= 1, '绑定后触发任务归档写回');
   chk(applied.decodeCalls === 0, '套用模板未触发任何图片解码');
-  chk(applied.hint.indexOf('模板A') >= 0, '界面显示本任务已绑定模板A');
+  chk(applied.hintHidden === true && applied.hint === '',
+    '1.7.1：常态「已绑定模板」提示条不再常驻显示，整行位置释放');
+  chk(applied.activeTpl.indexOf('模板A') >= 0, '绑定关系改由模板列表的高亮行呈现');
 
   console.log('③ 切换当前模板不改变已绑定任务；本卡单独标注仍优先');
   const switched = JSON.parse(await cdp.eval(`(function () {
@@ -165,12 +169,14 @@ function chk(cond, msg) {
     return JSON.stringify({
       boundQids: boundQids,
       ownQids: ownQids,
-      hint: document.getElementById('annoBindHint').textContent
+      hint: document.getElementById('annoBindHint').textContent,
+      hintHidden: document.getElementById('annoBindHint').hidden
     });
   })()`));
   chk(switched.boundQids.join(',') === 'A1,A2', '未单独标注的卡仍使用绑定的模板A，而非当前模板B');
   chk(switched.ownQids.join(',') === 'OWN1', '本卡单独标注优先于绑定模板');
   console.log('  绑定提示:', switched.hint);
+  chk(switched.hintHidden === false, '下拉选中的模板与已绑定的不一致时，警告必须出现');
   chk(switched.hint.indexOf('模板B') >= 0 && switched.hint.indexOf('不会改变本任务') >= 0,
     '切换模板后明确提示不会影响已绑定任务');
 

@@ -10,6 +10,10 @@
  *    不确定的情形（漏识别、把握低、判分失败等）降级为提示（infoNotes），算不出分按 0 分计。
  */
 
+// 图形作答档位（'' / 'figure' / 'mixed'）的判定与提示词侧共用同一个函数，
+// 免得两处各写一份 `q.visual === true` 之类的解释，日后加档位时漏改一边。
+const { visualModeOf } = require('./prompts');
+
 // 需剥离的标点：全角 + 半角都覆盖（全角会先被转半角，故两形都要进集合）。
 // 小数点不在集合内，由 normalizeText 用占位符单独保护（仅数字上下文保留）。
 const PUNCT_TO_STRIP = /[。．，,、；;：:！!？?（）()《》【】\[\]“”‘’"'~～·・]/g;
@@ -116,7 +120,9 @@ function gradeQuestion(question, studentAnswer) {
 
   const base = { score: 0, maxScore, matched: false, reason: '', detail: {} };
 
-  if (!answerTrimmed) {
+  // 图形作答题的识别结果本来就只有「已作图 / 空白」，文字为空是设计如此，
+  // 不能在这里短路成「未作答」——那会把模型看图给出的初判整个丢掉。
+  if (!answerTrimmed && !visualModeOf(question)) {
     return { ...base, reason: '未作答' };
   }
 
@@ -306,8 +312,17 @@ function gradeQuestion(question, studentAnswer) {
       if (!ai || ai.score === undefined || ai.score === null) {
         return { ...base, reason: 'AI 判分未完成，按 0 分计', detail: { pending: true } };
       }
-      let score = Number(ai.score);
-      if (!Number.isFinite(score)) score = 0;
+      // 模型常回「3.5分」「得 3 分」「３.５」这类带单位或全角的文本：Number() 直接变 NaN，
+      // 于是这份卷被静默记 0 分，界面上看不出任何异常（v1.7.7 审计 A2）。
+      let score = parseNumber(ai.score);
+      if (score === null) {
+        const shown = String(ai.score).replace(/\s+/g, ' ').trim().slice(0, 24) || '（空）';
+        return {
+          ...base,
+          reason: 'AI 返回的分值「' + shown + '」无法解析',
+          detail: { pending: true, unparsedScore: shown }
+        };
+      }
       score = Math.max(0, Math.min(maxScore, score));
       if (question.minScoreRatio !== undefined && question.minScoreRatio !== null) {
         const floor = maxScore * Number(question.minScoreRatio);
@@ -367,7 +382,7 @@ function gradeSheet(questions, items, rubric = {}) {
     // AI 判分结果注入
     const qForGrade = { ...q };
     if (q.type === 'ai' && it && it.aiScore !== undefined && it.aiScore !== null) {
-      qForGrade.__aiResult = { score: it.aiScore, reason: it.aiReason, breakdown: it.aiBreakdown };
+      qForGrade.__aiResult = { score: it.aiScore, reason: it.aiReason, breakdown: it.aiBreakdown, certainty: it.aiCertainty };
     }
 
     const graded = gradeQuestion(qForGrade, answer);
@@ -387,9 +402,29 @@ function gradeSheet(questions, items, rubric = {}) {
     // needsAttention：仅"漏识别 / 空白 / 无法解析"三类算作需人工留意，驱动列表"有提示"徽标；
     // 低把握、AI 不确定、模型例行评语等仍写进 infoNotes 展示，但不再让徽标亮起来（避免人人有提示）。
     let needsAttention = false;
-    const blankAnswer = it && !String(answer).trim();
+    // 图形作答档位：'figure' 纯图形（文字为空是设计如此）/ 'mixed' 图文混合（文字照判、图也照判）
+    const vmode = visualModeOf(q);
+    // 图形作答题的 answer 只是「已作图 / 空白」的登记，不能按「作答为空」塌成 blank 态
+    const blankAnswer = it && !String(answer).trim() && !vmode;
     if (!it) { infoNotes.push('模型未返回该题结果，按 0 分计，请留意核对'); needsAttention = true; }
     else if (blankAnswer) { infoNotes.push('作答为空，按 0 分计'); needsAttention = true; }
+    // 同样是 0 分，三种来路对老师意义完全不同：没识别到、没作答、识别到了但模型给的分值读不出。
+    // 界面上靠 infoNotes 能分，导出层以前塌成一个 0 / 一个 ×，所以把状态显式带出来（v1.7.7 审计 A5）。
+    const zeroReason = !it ? 'missing'
+      : blankAnswer ? 'blank'
+      : (graded.detail && graded.detail.unparsedScore ? 'unparsed' : '');
+    if (zeroReason === 'unparsed') needsAttention = true;
+    /* 图形作答题：模型看原图给初判，把握度低于阈值（或干脆没给）时必须让老师复核。
+       阈值复用「识别把握」那一条，不新增设置项；把握度数字始终写进提示，便于判断。 */
+    if (vmode) {
+      const cert = it && Number.isFinite(Number(it.aiCertainty)) ? Number(it.aiCertainty) : null;
+      if (cert === null || cert < threshold) {
+        infoNotes.push((vmode === 'mixed' ? '图文题初判把握' : '图形题初判把握')
+          + (cert === null ? '未给出' : '仅 ' + cert.toFixed(2))
+          + '（低于 ' + threshold + '），请对照原图复核');
+        needsAttention = true;
+      }
+    }
     if (it && it.confidence !== undefined && it.confidence !== null && Number(it.confidence) < threshold && !blankAnswer) {
       infoNotes.push(`识别把握较低（${Number(it.confidence).toFixed(2)} < ${threshold}），请留意核对`);
     }
@@ -419,6 +454,8 @@ function gradeSheet(questions, items, rubric = {}) {
       standard: q.standard ?? '',
       score,
       maxScore: graded.maxScore,
+      zeroReason,
+      visual: vmode,
       status,
       reviewReasons: [], // 复核机制已移除：恒为空，保留字段兼容前端与历史数据
       infoNotes,

@@ -10,10 +10,11 @@
  *   4. 管理窗口生命周期，退出时关闭服务。
  */
 
-const { app, BrowserWindow, dialog, Menu, shell, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, dialog, shell, ipcMain, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const crypto = require('crypto');
 
 // 内嵌服务模块（server.js 已导出 start()/stop()）
 const server = require('../server.js');
@@ -28,6 +29,55 @@ let serverStarting = null;
 
 /** 桌面版基准端口。固定端口保证浏览器 origin 稳定，从而持久化 localStorage 数据。 */
 const BASE_PORT = 5198;
+
+/* ------------------------- 启动日志与窗口显示兜底 -------------------------
+ * 现象：窗口建好后首帧偶发迟迟不到（ready-to-show 不触发），窗口一直是隐藏的，
+ * 而隐藏窗口照样占着单实例锁——此时再点图标，新进程抢不到锁直接退出，老进程
+ * 只做 restore()/focus() 又救不了隐藏窗口，于是表现成"点图标完全没反应"。
+ * 对策：① 启动各阶段各写一行日志到 userData/startup.log，复现时能直接看出卡在哪；
+ *       ② ready-to-show 超时后强制显示（宁可白屏也不能毫无反应）；
+ *       ③ second-instance 发现窗口不可见时先 show() 再 focus()。 */
+const SHOW_FALLBACK_MS = 3000;
+const STARTUP_LOG_MAX = 64 * 1024;
+let windowShown = false;
+
+function logStartup(stage) {
+  try {
+    const f = path.join(app.getPath('userData'), 'startup.log');
+    try { if (fs.statSync(f).size > STARTUP_LOG_MAX) fs.writeFileSync(f, '', 'utf8'); } catch (_) { /* 首次启动没有文件 */ }
+    fs.appendFileSync(f, new Date().toISOString() + ' ' + stage + '\n', 'utf8');
+  } catch (_) { /* 写不了不影响启动 */ }
+}
+
+/** 显示主窗口（幂等）：缩放必须在 show() 之前应用，避免首帧挤压再跳变。 */
+function showMainWindow(why) {
+  if (windowShown || !mainWindow || mainWindow.isDestroyed()) return;
+  windowShown = true;
+  logStartup('window:show ' + why);
+  applyZoomToWindow(); mainWindow.show();
+  mainWindow.focus();
+  giveWebFocus();
+}
+
+/* ------------------------- 键盘焦点自愈（1.7.12） -------------------------
+ * 现象：弹过原生确认框（渲染层 window.confirm、选目录对话框）之后，鼠标能点、按钮能用，
+ * 唯独输入框敲不进字，要最小化再恢复才正常。这是 Electron 在 Windows 上的已知缺陷
+ * （electron#19977 / #20821）：原生对话框抢走焦点后只归还给「窗口」，没归还给「网页」，
+ * 键盘事件到不了渲染进程。对策三条：
+ *   ① 窗口拿到焦点时一律把焦点再交给 webContents；
+ *   ② 非我们自己造成的失焦记一笔，回到前台时做一次 blur→focus 复位；
+ *   ③ 主进程自己的原生对话框关掉后主动收回焦点。
+ */
+const isWindows = process.platform === 'win32';
+let needsFocusFix = false;      // 用户/系统造成的失焦后，下一次 focus 需要做一次复位
+let programmaticFocus = false;  // 挡住我们自己 blur()/focus() 触发的二次记账
+
+function giveWebFocus() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try { mainWindow.webContents.focus(); } catch (_) { /* 窗口正在销毁，忽略 */ }
+}
+
+logStartup('main:start');
 
 /* ------------------------- 界面自适应缩放（任务 A） -------------------------
  * 背景：Windows 系统缩放 300% 时 Chromium 的 devicePixelRatio=3，1920 物理屏上
@@ -112,8 +162,12 @@ function readSavedPort() {
 }
 
 function savePort(p) {
-  try { fs.writeFileSync(portFile(), JSON.stringify({ port: p }), 'utf8'); }
-  catch (_) { /* 无法写文件时不影响主流程 */ }
+  try {
+    // 端口文件决定 origin：写一半（磁盘满、进程被杀）会让下次读到坏 JSON，于是换一个
+    // 临时端口起服务——origin 一变，localStorage 里的设置与任务快照全部读不回（审计 B3）。
+    // 复用归档模块的原子写：先写 .tmp 再 rename，同目录 rename 是原子的。
+    archive.atomicWriteJson(portFile(), { port: p });
+  } catch (_) { /* 无法写文件时不影响主流程 */ }
 }
 
 /** 测试端口是否空闲。 */
@@ -154,8 +208,8 @@ function ensureServer() {
   if (serverStarting) return serverStarting;
   serverStarting = pickStablePort()
     .then((port) => server.start({ port, host: '127.0.0.1', quiet: false }))
-    .then((h) => { savePort(h.port); serverHandle = h; serverStarting = null; return h; })
-    .catch((err) => { serverStarting = null; throw err; });
+    .then((h) => { savePort(h.port); serverHandle = h; serverStarting = null; logStartup('server:ready port=' + h.port); return h; })
+    .catch((err) => { serverStarting = null; logStartup('server:fail ' + ((err && err.message) || String(err))); throw err; });
   return serverStarting;
 }
 
@@ -168,6 +222,9 @@ function createWindow(url) {
     title: '文砚判',
     icon: iconPath(),
     show: false,
+    // 1.4.2：去掉原生标题栏与菜单栏，最小化 / 最大化 / 关闭由应用顶栏自绘。
+    // 菜单栏去掉后快捷键不再由菜单 accelerator 提供，改由 bindShortcuts 拦截，行为保持一致。
+    frame: false,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -176,10 +233,28 @@ function createWindow(url) {
     }
   });
 
+  bindShortcuts(mainWindow);
+
+  logStartup('window:created');
   mainWindow.loadURL(url);
 
-  mainWindow.once('ready-to-show', () => {
-    if (mainWindow) { applyZoomToWindow(); mainWindow.show(); mainWindow.focus(); }
+  // 最大化 / 还原状态变化时通知渲染进程，让顶栏那个键换图标
+  const pushMaxState = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try { mainWindow.webContents.send('wenyan-win:max-state', mainWindow.isMaximized()); } catch (_) { /* noop */ }
+  };
+  mainWindow.on('maximize', pushMaxState);
+  mainWindow.on('unmaximize', pushMaxState);
+
+  mainWindow.once('ready-to-show', () => showMainWindow('ready-to-show'));
+  // 首帧迟迟不到时强制显示：隐藏窗口占着单实例锁，会让"点图标"彻底没反应。
+  const showFallback = setTimeout(() => showMainWindow('timeout'), SHOW_FALLBACK_MS);
+  mainWindow.webContents.once('did-finish-load', () => logStartup('web:did-finish-load'));
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, failedUrl, isMainFrame) => {
+    if (isMainFrame) logStartup('web:did-fail-load ' + code + ' ' + desc + ' ' + failedUrl);
+  });
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    logStartup('web:render-process-gone ' + ((details && details.reason) || '') + ' exitCode=' + ((details && details.exitCode) || 0));
   });
 
   // A4.2：老师用「视图 → 放大/缩小/实际大小」或 Ctrl + +/−/0 改的缩放不会写进设置，
@@ -192,7 +267,25 @@ function createWindow(url) {
 
   // A4.4：自动档是启动时一次性计算，换显示器/改系统缩放后需重算；手动档绝不重算。
   const recomputeAutoZoom = () => { if (readZoomPref().mode !== 'manual') applyZoomToWindow(); };
-  mainWindow.on('focus', recomputeAutoZoom);
+  // 焦点记账 + 自愈：原生对话框把键盘焦点丢在窗口层，回到前台时补交给网页。
+  mainWindow.on('blur', () => { if (!programmaticFocus) needsFocusFix = true; });
+  mainWindow.on('focus', () => {
+    recomputeAutoZoom();
+    giveWebFocus();
+    if (!isWindows || !needsFocusFix || programmaticFocus) return;
+    needsFocusFix = false;
+    programmaticFocus = true;
+    logStartup('window:focus-fix');
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) { programmaticFocus = false; return; }
+      mainWindow.blur();
+      mainWindow.focus();
+      giveWebFocus();
+      setTimeout(() => { programmaticFocus = false; }, 100);
+    }, 100);
+  });
+  mainWindow.on('restore', giveWebFocus);
+  mainWindow.on('show', giveWebFocus);
   mainWindow.on('resize', recomputeAutoZoom);
 
   // 导航白名单：主窗口只允许停留在内嵌本地服务上。preload 暴露了 high-privilege 的
@@ -231,49 +324,26 @@ function createWindow(url) {
     return { action: 'deny' };
   });
 
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('closed', () => { clearTimeout(showFallback); mainWindow = null; windowShown = false; });
 }
 
-/** 简单菜单：文件(退出) / 视图(刷新、开发者工具) / 帮助(关于)。 */
-function buildMenu() {
-  const template = [
-    {
-      label: '文件',
-      submenu: [
-        { label: '重新加载', accelerator: 'CmdOrCtrl+R', click: () => { if (mainWindow) mainWindow.reload(); } },
-        { type: 'separator' },
-        { label: '退出', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() }
-      ]
-    },
-    {
-      label: '视图',
-      submenu: [
-        { role: 'zoomIn', label: '放大' },
-        { role: 'zoomOut', label: '缩小' },
-        { role: 'resetZoom', label: '实际大小' },
-        { type: 'separator' },
-        { role: 'togglefullscreen', label: '全屏' },
-        ...(isDev ? [{ type: 'separator' }, { role: 'toggleDevTools', label: '开发者工具' }] : [])
-      ]
-    },
-    {
-      label: '帮助',
-      submenu: [
-        {
-          label: '关于',
-          click: () => {
-            dialog.showMessageBox(mainWindow, {
-              type: 'info',
-              title: '关于',
-              message: '文砚判 v' + server.VERSION,
-              detail: '本地离线运行，图片与数据不上传；模型接口由「全局设置」自行配置。'
-            });
-          }
-        }
-      ]
-    }
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+/** 1.4.2：菜单栏去掉后，原菜单项的快捷键改由主进程在窗口内拦截，行为逐条对应：
+ *  文件 › 重新加载 Ctrl+R、文件 › 退出 Ctrl+Q、视图 › 放大 / 缩小 / 实际大小 Ctrl+= / Ctrl+- / Ctrl+0、
+ *  视图 › 全屏 F11。「帮助 › 关于」原本就没有快捷键，菜单去掉后不再有入口。 */
+function bindShortcuts(win) {
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const ctrl = input.control || input.meta;
+    const key = String(input.key || '').toLowerCase();
+    const wc = win.webContents;
+    if (ctrl && key === 'r') { event.preventDefault(); win.reload(); return; }
+    if (ctrl && key === 'q') { event.preventDefault(); app.quit(); return; }
+    if (ctrl && (key === '=' || key === '+')) { event.preventDefault(); wc.setZoomLevel(wc.zoomLevel + 0.5); return; }
+    if (ctrl && key === '-') { event.preventDefault(); wc.setZoomLevel(wc.zoomLevel - 0.5); return; }
+    if (ctrl && key === '0') { event.preventDefault(); wc.setZoomLevel(0); return; }
+    if (key === 'f11') { event.preventDefault(); win.setFullScreen(!win.isFullScreen()); return; }
+    if (isDev && ctrl && input.shift && key === 'i') { event.preventDefault(); wc.toggleDevTools(); }
+  });
 }
 
 // 单实例锁：第二个实例直接退出
@@ -282,14 +352,16 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    // 隐藏窗口（首帧没来）靠 restore()/focus() 救不回来，必须显式 show()。
+    if (!mainWindow.isVisible()) mainWindow.show();
+    mainWindow.focus();
+    giveWebFocus();
+    logStartup('second-instance visible=' + mainWindow.isVisible());
   });
 
   app.whenReady().then(async () => {
-    buildMenu();
     try {
       const h = await ensureServer();
       createWindow(h.url);
@@ -324,6 +396,8 @@ let forceQuitting = false;
  */
 ipcMain.handle('wenyan-report:choose-dir', async () => {
   const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] });
+  // ③：原生选择框同样会把键盘焦点丢在窗口层，关掉后立刻收回（见「键盘焦点自愈」一节）
+  if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.focus(); giveWebFocus(); }
   if (r.canceled || !r.filePaths.length) return { canceled: true };
   return { canceled: false, dir: r.filePaths[0] };
 });
@@ -351,6 +425,42 @@ ipcMain.handle('wenyan-report:export', async (_e, payload) => {
   return { ok: count > 0, count, errors };
 });
 
+/* --------------------- 参考答案图：借系统截图 + 取剪贴板（1.7.13） ---------------------
+   只做两件事：把主窗最小化让出屏幕、把系统截图写进剪贴板的图像取回来。
+   选区、多显示器、DPI 全交给 Windows，因此不需要常驻热键，也不与微信/QQ 的截图键冲突。
+   边界：只读图像不读文字、不落盘、不上传；hash 供渲染端比对「是不是刚截的那张」，防止误填旧图。 */
+ipcMain.handle('wenyan-capture:snip', async () => {
+  if (!isWindows) return { ok: false, message: '当前系统请用截图快捷键，再回到窗口 Ctrl+V' };
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  try {
+    await shell.openExternal('ms-screenclip:');
+    return { ok: true };
+  } catch (err) {
+    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.restore(); mainWindow.focus(); giveWebFocus(); }
+    return { ok: false, message: '唤不起系统截图：请直接按 Win+Shift+S，再回到这个窗口 Ctrl+V' };
+  }
+});
+
+ipcMain.handle('wenyan-capture:clipboard-image', (_e, opts) => {
+  try {
+    const { clipboard } = require('electron');
+    const img = clipboard.readImage();
+    if (!img || img.isEmpty()) return { ok: false };
+    const png = img.toPNG();
+    const size = img.getSize();
+    const want = !opts || opts.wantImage !== false;
+    return {
+      ok: true,
+      hash: crypto.createHash('sha1').update(png).digest('hex').slice(0, 16),
+      width: size.width,
+      height: size.height,
+      dataUrl: want ? 'data:image/png;base64,' + png.toString('base64') : ''
+    };
+  } catch (err) {
+    return { ok: false };
+  }
+});
+
 function finalizeQuit() {
   if (exitDecisionTimer) { clearTimeout(exitDecisionTimer); exitDecisionTimer = null; }
   exitDecisionPending = false;
@@ -371,6 +481,23 @@ ipcMain.on('wenyan-exit:decision', (_e, allowed) => {
     exitDecisionPending = false;
   }
 });
+
+/* ------------------------- 自绘窗口键（1.4.2） -------------------------
+ * 去掉原生标题栏后，最小化 / 最大化 / 关闭由应用顶栏上的三个键触发。
+ * 关闭走 mainWindow.close()，与原生关闭按钮同一条路径，退出握手逻辑不受影响。 */
+ipcMain.on('wenyan-win:minimize', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+});
+ipcMain.on('wenyan-win:toggle-maximize', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMaximized()) mainWindow.unmaximize(); else mainWindow.maximize();
+});
+ipcMain.on('wenyan-win:close', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+});
+ipcMain.handle('wenyan-win:get-state', () => ({
+  maximized: !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized())
+}));
 
 /* ------------------------- 界面缩放 IPC（任务 A） ------------------------- */
 ipcMain.handle('wenyan-zoom:get', () => zoomSnapshot());

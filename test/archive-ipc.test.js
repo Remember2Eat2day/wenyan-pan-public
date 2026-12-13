@@ -277,6 +277,39 @@ test('分批归档：索引连续累积、断批拒绝、单任务 500 文件上
   assert.strictEqual(exact.ok, true, '恰好 500 文件允许归档');
 });
 
+test('分批归档中断后，update-task 不得抹掉 archiveBatch 保护位（B2）', () => {
+  const manifest = {
+    id: 'T_batch_guard', examName: '分批保护', createdAt: 9000,
+    files: [{ id: 'C1', name: '1.jpg' }, { id: 'C2', name: '2.jpg' }]
+  };
+  invoke('save-task', { examName: '分批保护', manifest,
+    originals: [{ ownerId: 'C1', role: 'file', name: 'C1.jpg', bytes: new Uint8Array([1]).buffer }],
+    batchIndex: 0, totalBatches: 2 });
+
+  // 前端只认自己的任务快照，里面从来没有 archiveBatch（public/ 里零处读取）
+  const snapshot = {
+    id: 'T_batch_guard', examName: '分批保护', createdAt: 9000,
+    files: manifest.files.slice(),
+    originalIndex: [{ name: 'C1.jpg', ownerId: 'C1', role: 'file' }]
+  };
+  invoke('update-task', { manifest: snapshot });
+  const kept = invoke('load-task', 'T_batch_guard');
+  assert.ok(kept.manifest.archiveBatch, 'update-task 之后保护位必须还在，否则中断保护被静默解锁');
+  assert.deepStrictEqual(
+    [kept.manifest.archiveBatch.nextIndex, kept.manifest.archiveBatch.total], [1, 2],
+    '保护位内容不能变形');
+
+  // 保护位还在 → 从第 0 批重试会清掉半批旧字节，而不是与后半批拼成「看似完整」的档案
+  const retry = invoke('save-task', { examName: '分批保护', manifest,
+    originals: [{ ownerId: 'C2', role: 'file', name: 'C2.jpg', bytes: new Uint8Array([2]).buffer }],
+    batchIndex: 0, totalBatches: 2 });
+  assert.strictEqual(retry.done, false);
+  const after = invoke('load-task', 'T_batch_guard');
+  assert.deepStrictEqual(after.originals.map((o) => o.name), ['C2.jpg'],
+    '旧半批的 C1.jpg 必须被清掉');
+  assert.deepStrictEqual(after.manifest.originalIndex.map((o) => o.ownerId), ['C2']);
+});
+
 test.after(() => {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
 });

@@ -14,7 +14,8 @@ const { spawn } = require('child_process');
 const PORT = Number(process.env.NEW_FEATURE_PORT || 5189);
 const CDP_PORT = Number(process.env.NEW_FEATURE_CDP || 9246);
 const APP_URL = 'http://127.0.0.1:' + PORT + '/';
-const PROFILE = path.join(os.tmpdir(), 'wenyan-new-features-profile');
+const browserProfile = require('./browser-profile.js');
+const PROFILE = browserProfile.cleanupOnExit(browserProfile.make('new-features'));
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -350,7 +351,7 @@ async function connectPage() {
   check('会话滚动层与聊天正文字体',
     chatUi.hasScroll && chatUi.outerOverflow === 'hidden' && chatUi.overflow === 'auto'
       && chatUi.mask.indexOf('gradient') >= 0 && chatUi.gutter === 'stable'
-      && chatUi.font.indexOf('新宋') >= 0,
+      && chatUi.font.indexOf('Noto Sans CJK SC') >= 0 && chatUi.font.indexOf('宋体') < 0,
     chatUi);
 
   const quickMemory = await cdp.eval(`(function(){

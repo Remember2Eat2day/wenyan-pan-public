@@ -6,7 +6,7 @@
  * 正常 JSON 正常回复、纯文字回复展示诊断块、全局配置不被改写。
  *
  *   node server.js --port 5205
- *   msedge --headless=new --remote-debugging-port=9343 --user-data-dir=%TEMP%\asg-assistant-flash http://127.0.0.1:5205/
+ *   msedge --headless=new --remote-debugging-port=9343 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-assistant-flash http://127.0.0.1:5205/
  *   CDP_PORT=9343 APP_URL=http://127.0.0.1:5205/ node test/assistant-flash-check.js
  */
 const http = require('http');

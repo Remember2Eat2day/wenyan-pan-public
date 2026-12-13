@@ -138,7 +138,8 @@ function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? '/index.html' : pathname;
   rel = decodeURIComponent(rel);
   const filePath = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^([/\\])+/, ''));
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  // 前缀必须闭合到分隔符：只比 PUBLIC_DIR 的话，与 public 同级的 public-x 之类目录也算通过。
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403).end('Forbidden');
     return;
   }
@@ -175,6 +176,8 @@ function sseSend(res, event, data) {
  * 接口配置类错误：同一配置下整批都注定失败（缺 Key、鉴权失败、额度不足、
  * 模型名/地址错误等）。遇到这类错误必须中断整批，不能把每份答卷都记成
  * 0 分后仍显示“阅卷完成”。
+ * 反过来说，只在这里放「换一份就可能成功」以外的码：内容审查拒绝（CONTENT_FILTERED）
+ * 与上下文超长（CONTEXT_TOO_LONG）是单卷属性，加进来会让一份坏卷中止整批、续跑再撞同一堵墙。
  */
 const CHANNEL_FATAL_CODES = new Set(['CONFIG_MISSING', 'CONFIG_INVALID', 'AUTH_FAILED', 'QUOTA_EXCEEDED', 'BAD_REQUEST']);
 
@@ -422,8 +425,10 @@ function hostnameOf(hostHeader) {
 }
 /**
  * 只放行：① Host 为本机回环地址（或局域网模式下的内网 IP，防 DNS 重绑定）；
- * ② 带 Origin 的请求必须来自本机页面或同源页面（挡掉外部网页对本服务的调用）。
+ * ② 带 Origin 的请求必须来自本机页面或同源页面（挡掉外部网页对本服务的调用）；
+ *    Origin: null（file:// / data: / 沙箱页）单独拒绝，否则本机任意 HTML 都能借 Key 烧额度。
  * 地址栏直接访问（无 Origin）不受影响。
+ * 仍未覆盖：不带 Origin 的本地进程请求（curl 等）——彻底挡住需要「启动令牌」，属内网共享改造。
  */
 function requestAllowed(req) {
   const hostName = hostnameOf(req.headers.host || '');
@@ -432,7 +437,11 @@ function requestAllowed(req) {
     if (!(lanMode && isPrivateIp(hostName))) return { ok: false, code: 'FORBIDDEN_HOST' };
   }
   const origin = req.headers.origin;
-  if (origin && origin !== 'null') {
+  // Origin: null 是 file:// / data: / 沙箱页面的签名。本机任意一个 HTML（含从网上下载后
+  // 双击打开的）都会带它，放行等于让任意本地页面用我们配置的 Key 打 /api/analyze 烧额度。
+  // 桌面主窗口是 http://127.0.0.1:端口，地址栏直接访问不带 Origin，两者都不受影响。
+  if (origin === 'null') return { ok: false, code: 'FORBIDDEN_ORIGIN' };
+  if (origin) {
     let o;
     try { o = new URL(origin); } catch (_) { return { ok: false, code: 'FORBIDDEN_ORIGIN' }; }
     const oh = o.hostname.toLowerCase();
@@ -676,7 +685,7 @@ const server = http.createServer(async (req, res) => {
         const channel = { ...DEFAULT_CHANNEL, ...(body.channel || {}) };
         try {
           const out = channel.channel === 'custom'
-            ? await detectQids({ channel, imageDataUrl: body.imageDataUrl || '', subMode: body.subMode === 'merge' ? 'merge' : 'split', logger: (m) => log('题号识别', m) })
+            ? await detectQids({ channel, imageDataUrl: body.imageDataUrl || '', subMode: body.subMode === 'merge' ? 'merge' : 'split', ignoreRedInk: !!body.ignoreRedInk, logger: (m) => log('题号识别', m) })
             : demoDetectQids();
           sendJson(res, 200, { ok: true, ...out });
         } catch (err) {

@@ -5,6 +5,15 @@ const path = require('path');
 const CDP_PORT = Number(process.env.CDP_PORT || 9482);
 const APP_URL = process.env.APP_URL || 'http://127.0.0.1:5482/';
 const PDF_PATH = path.join(__dirname, '.pdf-fixture-4p.pdf');
+// 模板目录必须由外层指定：src/align.js 在缺省时回落到 ~/.wenyan-pan/templates，
+// 那是用户的真实模板位置。没有这个变量就立刻退出，别等到浏览器跑完才发现测的是空气
+// （2026-12-11 首跑：断言读的是 <cwd>/standard-template.jpg，永远不存在，一直假红）。
+const TPL_DIR = process.env.WENYAN_TEMPLATE_DIR || '';
+if (!TPL_DIR) {
+  console.error('缺少 WENYAN_TEMPLATE_DIR：请用 node test/run-all.js align-template 跑，'
+    + 'run-all 会把模板目录指到本轮临时目录；直接跑本文件会往用户真实模板目录里写测试图。');
+  process.exit(2);
+}
 function getJSON(url){return new Promise((resolve,reject)=>{require('http').get(url,(res)=>{let t='';res.on('data',c=>t+=c);res.on('end',()=>resolve(JSON.parse(t)));}).on('error',reject);});}
 class Cdp{
   constructor(ws){this.ws=ws;this.id=0;this.pending=new Map();}
@@ -28,7 +37,7 @@ function check(n,ok,d){if(ok){pass++;console.log('  ✓ '+n);}else{fail++;consol
   check('文件输入框接受 PDF', /pdf/i.test(accept), accept);
 
   console.log('\n[PDF 上传链路]');
-  const tplPath = path.join(process.env.WENYAN_TEMPLATE_DIR || '', 'standard-template.jpg');
+  const tplPath = path.join(TPL_DIR, 'standard-template.jpg');
   if (tplPath && fs.existsSync(tplPath)) fs.unlinkSync(tplPath); // 先清空，避免初始就就绪误判
   const b64=fs.readFileSync(PDF_PATH).toString('base64');
   const setup=await c.eval(`(function(){

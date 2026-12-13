@@ -5,7 +5,7 @@
  * 演示通道整组隐藏、连接状态点三态、流程卡跳转、每页一屏放得下。
  *
  *   node server.js --port 5208
- *   msedge --headless=new --remote-debugging-port=9346 --user-data-dir=%TEMP%\asg-132 http://127.0.0.1:5208/
+ *   msedge --headless=new --remote-debugging-port=9346 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-132 http://127.0.0.1:5208/
  *   CDP_PORT=9346 APP_URL=http://127.0.0.1:5208/ node test/settings-overview-check.js
  */
 const http = require('http');

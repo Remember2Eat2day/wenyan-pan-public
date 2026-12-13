@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>文砚判</title>
 <link rel="stylesheet" href="/styles.css" />
-<link rel="icon" type="image/png" href="/logo.png" />
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+<link rel="shortcut icon" href="/favicon.ico" />
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -14,16 +17,27 @@
   <symbol id="i-quick" viewBox="0 0 16 16"><path d="M9.2 1.8 3.6 9.1h3.3l-.7 5.1 5.6-7.3H8.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
   <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.4 8h9.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-win-max" viewBox="0 0 16 16"><rect x="3.4" y="3.4" width="9.2" height="9.2" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  <symbol id="i-win-restore" viewBox="0 0 16 16"><rect x="2.6" y="5.6" width="7.8" height="7.8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.6 5.6V4.1a1.3 1.3 0 0 1 1.3-1.3h6.4a1.3 1.3 0 0 1 1.3 1.3v6.4a1.3 1.3 0 0 1-1.3 1.3h-1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-win-close" viewBox="0 0 16 16"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
 </svg>
 
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-mark" src="/logo.png" alt="文砚判标志">
-    <div class="brand-text">
-      <h1 class="brand-title"><img src="/brand-title.png" alt="文砚判"></h1>
-      <p>图像识别 · 规则比对 · 自动评分 · 异常提示</p>
-    </div>
+    <svg class="brand-mark" viewBox="0 0 72 72" role="img" aria-label="文砚判">
+      <defs>
+        <mask id="wyInkMask" maskUnits="userSpaceOnUse" x="0" y="0" width="72" height="72">
+          <rect width="72" height="72" fill="#fff"/>
+          <rect x="16" y="25" width="40" height="7.2" rx="3.6" fill="#000"/>
+          <path d="M46 27.5 L19 62 L13.5 57.5 L40 24 Z" fill="#000"/>
+          <path d="M26 27.5 L54.5 61.5 L49 66 L20.5 32 Z" fill="#000"/>
+          <ellipse cx="52" cy="1" rx="10" ry="8.5" fill="#000"/>
+        </mask>
+      </defs>
+      <path class="wy-mark" mask="url(#wyInkMask)" d="M19 4 H53 C62 4 66.8 8.5 67.6 17.5 L69 51 C69.5 61 64.5 68 54 68 H18 C7.5 68 2.5 61 3 51 L4.4 17.5 C5.2 8.5 10 4 19 4 Z"/>
+      <circle class="wy-dot" cx="36" cy="12.5" r="4.5"/>
+    </svg>
   </div>
 
   <div class="topbar-right">
@@ -35,6 +49,12 @@
     </span>
     <button class="btn btn-ghost" id="btnQuickEnter" title="进入快速阅卷六步流程"><svg class="ico ico-btn" aria-hidden="true"><use href="#i-quick"></use></svg>快速阅卷</button>
     <button class="btn btn-ghost" id="btnToggleTheme" title="切换深浅色" aria-label="切换深浅色"><svg class="ico" aria-hidden="true"><use href="#i-theme"></use></svg></button>
+    <!-- 桌面版自绘窗口键：浏览器版没有 WenyanWindow，整块保持 hidden -->
+    <span class="win-controls" id="winControls" hidden>
+      <button class="win-btn" id="btnWinMin" type="button" aria-label="最小化" title="最小化"><svg class="ico" aria-hidden="true"><use href="#i-minus"></use></svg></button>
+      <button class="win-btn" id="btnWinMax" type="button" aria-label="最大化" title="最大化"><svg class="ico" aria-hidden="true"><use href="#i-win-max"></use></svg></button>
+      <button class="win-btn win-btn-close" id="btnWinClose" type="button" aria-label="关闭" title="关闭"><svg class="ico" aria-hidden="true"><use href="#i-win-close"></use></svg></button>
+    </span>
   </div>
 </header>
 
@@ -71,7 +91,7 @@
       <!-- 上传 -->
       <section class="panel" data-panel="upload">
         <header class="panel-head" data-toggle>
-          <h2><span class="idx">2</span>答题卡图像</h2>
+          <h2>答题卡图像</h2>
           <svg class="ico ico-btn chev" aria-hidden="true"><use href="#i-chev"></use></svg>
         </header>
         <div class="panel-body">
@@ -152,6 +172,10 @@
               </select>
             </label>
           </div>
+          <label class="field field-check">
+            <input type="checkbox" id="cfgIgnoreRedInk" />
+            <span><span class="label-with-tip">忽略老师红笔批改 <span class="info-tip" tabindex="0" role="note" data-tip="开启后，识别时额外要求模型把老师红笔写的对勾、叉、圈画、下划线、分数、日期和批语当作非答案内容，不要抄进学生作答；题号识别也会只认印刷体题号。默认关闭。只对「云端视觉模型」识别生效——本地 OCR 引擎是逐像素识别、不看提示词，这个开关对它不起作用。两点注意：若学生本人用红笔答题，开启后其作答可能被一并忽略，请关掉；提示词属于软约束，个别模型仍可能抄入红色内容，可在「评阅情况 → 识别结果（逐题）」核对。"></span></span></span>
+          </label>
           <div class="btn-row wrap intake-quick-actions">
             <button class="btn btn-ghost btn-sm" id="btnMaxDimHigh">提高到 2600px</button>
             <button class="btn btn-ghost btn-sm" id="btnRedetect">重新检测栏数</button>
@@ -164,7 +188,7 @@
 
     <button class="sidebar-toggle" data-sidebar-toggle="intake" type="button"
             aria-label="收起侧边栏（答题卡图像）" aria-expanded="true" title="收起侧边栏"
-            data-tip="收起侧边栏，扩大右侧工作区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span><span class="sidebar-toggle-label" aria-hidden="true">答题卡图像</span></button>
+            data-tip="收起侧边栏，扩大右侧工作区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span></button>
 
     <!-- ============ 右侧工作区 ============ -->
     <main class="workspace">
@@ -206,10 +230,15 @@
             <button class="btn btn-ghost btn-sm" id="btnAnnoExportTpl">导出模板</button>
             <button class="btn btn-ghost btn-sm" id="btnAnnoImportTpl">导入模板</button>
             <input type="file" id="fileImportTpl" accept="application/json,.json" hidden />
+          
+            <div class="anno-tpl-row pane-head-tpl">
+                <input type="text" id="annoTplName" placeholder="模板名称，如：三栏数学卷" />
+                <button class="btn btn-secondary btn-sm" id="btnAnnoSaveTpl">存为模板</button>
+              </div>
           </div>
         </div>
 
-          <div class="notice" id="annoBindHint" hidden></div>
+          <div class="notice warn" id="annoBindHint" hidden></div>
           <div class="notice warn" id="sourceNoticeAnno" hidden></div>
           <div class="btn-row" id="sourceActionRow" hidden>
             <button class="btn btn-secondary btn-sm btn-danger-ghost" id="btnReloadOriginals">清空列表并重新上传原图</button>
@@ -218,41 +247,39 @@
           <div class="anno-layout">
           <!-- 左：底图选择 + 题号清单 + 模板管理 -->
           <aside class="anno-side">
-            <section class="anno-block">
-              <h4>① 选择底图 <span class="info-tip" tabindex="0" role="note" data-tip="同一套卷的版式对全班一致；在任意一张上画好后存为模板，即可套用到全部答题卡。"></span></h4>
+          <section class="panel anno-panel">
+            <div class="anno-panel-body"><aside class="anno-side">
+            
+            <div class="anno-group">
+              <h4>选择底图 <span class="info-tip" tabindex="0" role="note" data-tip="同一套卷的版式对全班一致；在任意一张上画好后存为模板，即可套用到全部答题卡。"></span></h4>
               <label class="field">
                 <span>用哪一份答题卡作为底稿</span>
                 <select id="annoSheetSel"></select>
               </label>
               <div class="anno-pages" id="annoPages"></div>
-            </section>
-
-            <section class="anno-block">
-              <h4>② 身份信息区（年级 / 班级 / 姓名） <span class="info-tip" tabindex="0" role="note" data-tip="框选学生填写年级、班级、姓名的那一块；只用于识别身份，不参与题目判分，会随模板一起保存和套用。"></span></h4>
+            </div>
+            <div class="anno-group">
+              <h4>身份信息区（年级 / 班级 / 姓名） <span class="info-tip" tabindex="0" role="note" data-tip="框选学生填写年级、班级、姓名的那一块；只用于识别身份，不参与题目判分，会随模板一起保存和套用。"></span></h4>
               <div class="anno-identity-row">
                 <button class="btn btn-secondary btn-sm" id="btnAnnoIdentity">框选身份区</button>
                 <span class="muted" id="annoIdentityStat">未标注</span>
               </div>
-            </section>
-
-            <section class="anno-block">
-              <h4>③ 选择题号 <span class="info-tip" tabindex="0" role="note" data-tip="先点题号，再在右侧图片上拖拽画框。同一道题可画多块，跨栏时按画框先后顺序拼接。"></span></h4>
+            </div>
+            <div class="anno-group anno-group-q">
+              <h4>选择题号 <span class="info-tip" tabindex="0" role="note" data-tip="先点题号，再在右侧图片上拖拽画框。同一道题可画多块，跨栏时按画框先后顺序拼接。"></span></h4>
               <div class="anno-qlist-head">
                 <span id="annoQStat">共 0 题</span>
                 <button class="btn btn-ghost btn-sm btn-danger-ghost" id="btnAnnoClear">清空本卡标注</button>
               </div>
               <div class="anno-qlist" id="annoQList"></div>
-            </section>
-
-            <section class="anno-block">
-              <h4>④ 模板</h4>
-              <div class="anno-tpl-row">
-                <input type="text" id="annoTplName" placeholder="模板名称，如：三栏数学卷" />
-                <button class="btn btn-secondary btn-sm" id="btnAnnoSaveTpl">存为模板</button>
-              </div>
+            </div>
+            <div class="anno-group">
+              <h4>模板</h4>
               <div class="anno-tpl-list" id="annoTplList"><div class="empty">还没有模板</div></div>
-            </section>
-          </aside>
+            </div>
+          </div>
+        </section>
+        </aside>
 
           <!-- 右：画布 -->
           <div class="anno-stage-col">
@@ -303,8 +330,10 @@
         <div class="notice" id="omrNotice" hidden></div>
         <div class="omr-layout">
           <aside class="omr-side">
-            <details class="anno-block omr-fold align-block" data-omr-fold="align">
-              <summary>⓪ 自动对齐 <span class="info-tip" tabindex="0" role="note" data-tip="先扫一张空白未涂卡存为模板；批改时先把歪斜/偏移拉正，再 ECC 精对齐，最后识别涂卡。对齐效果差只标记「需看一眼」，不会拦分。空白模板与答题卡都没有四角方块也能对齐（跳过透视，直接 ECC）。"></span></summary>
+            <section class="panel omr-panel">
+              <div class="omr-panel-body">
+            <details class="omr-group align-block" data-omr-fold="align">
+              <summary>自动对齐 <span class="info-tip" tabindex="0" role="note" data-tip="先扫一张空白未涂卡存为模板；批改时先把歪斜/偏移拉正，再 ECC 精对齐，最后识别涂卡。对齐效果差只标记「需看一眼」，不会拦分。空白模板与答题卡都没有四角方块也能对齐（跳过透视，直接 ECC）。"></span></summary>
               <label class="field align-switch">
                 <span>启用自动对齐</span>
                 <input type="checkbox" id="alignEnabled" />
@@ -320,8 +349,8 @@
               </label>
               <small id="alignStatus" class="field-hint">对齐引擎状态检测中…</small>
             </details>
-            <details class="anno-block omr-fold" data-omr-fold="basic" open>
-              <summary>① 基本设置 <span class="info-tip" tabindex="0" role="note" data-tip="题数或选项数变化后，填涂区会按新的网格重新采样。"></span></summary>
+            <details class="omr-group" data-omr-fold="basic" open>
+              <summary>基本设置 <span class="info-tip" tabindex="0" role="note" data-tip="题数或选项数变化后，填涂区会按新的网格重新采样。"></span></summary>
               <label class="field">
                 <span>题目数量（1—100，常用 15）</span>
                 <input type="number" id="omrQCount" min="1" max="100" step="1" />
@@ -338,7 +367,7 @@
                   <option value="8">8 项（A—H）</option>
                 </select>
               </label>
-              <div class="omr-layout-block">
+              <div class="omr-subsection">
                 <h4>填涂区版式 <span class="info-tip" tabindex="0" role="note" data-tip="推荐先框好填涂区，再点自动定位选项框；视觉模型会识别每个方框并画出采样位置。需在全局设置配置支持图片的模型。"></span></h4>
                 <div class="omr-auto-locate">
                   <div class="btn-row wrap">
@@ -392,13 +421,13 @@
               </label>
             </details>
 
-            <details class="anno-block omr-fold" data-omr-fold="scores">
-              <summary>② 每题分值</summary>
+            <details class="omr-group" data-omr-fold="scores">
+              <summary>每题分值</summary>
               <div class="omr-scores" id="omrScores"></div>
             </details>
 
-            <details class="anno-block omr-fold" data-omr-fold="answers" open>
-              <summary>③ 标准答案 <span class="info-tip" tabindex="0" role="note" data-tip="支持 1.A / 1、A / 1:A / 1A 等写法，也支持连续字母；多选题写集合如 6.ABD。缺失的答案会按 0 分计并给出提示，不会猜。"></span></summary>
+            <details class="omr-group" data-omr-fold="answers" open>
+              <summary>标准答案 <span class="info-tip" tabindex="0" role="note" data-tip="支持 1.A / 1、A / 1:A / 1A 等写法，也支持连续字母；多选题写集合如 6.ABD。缺失的答案会按 0 分计并给出提示，不会猜。"></span></summary>
                 <textarea id="omrAnswerKey" rows="3" spellcheck="false"
                 placeholder="1.A 2.B 3.C 4.D 5.A…&#10;多选题写集合：6.ABD 7.CE&#10;也可以直接连续写：ABCDA…"></textarea>
               <div class="btn-row wrap">
@@ -406,7 +435,9 @@
                 <input type="file" id="omrKeyFile" accept=".txt,.csv,text/plain" hidden />
               </div>
             </details>
-          </aside>
+              </div>
+            </section>
+            </aside>
 
           <div class="omr-stage-col">
             <div class="anno-toolbar">
@@ -454,7 +485,7 @@
       <!-- 评分规则 -->
       <section class="panel" data-panel="rules">
         <header class="panel-head" data-toggle>
-          <h2><span class="idx">1</span>题目与评分标准 <span class="info-tip" tabindex="0" role="note" data-tip="每道题展开详细评分标准后，在一个输入框里写完评分细则；进阶写法如 tol=0.1、kw=甲|乙、re=^A[、.]，不确定可留空。"></span></h2>
+          <h2>题目与评分标准 <span class="info-tip" tabindex="0" role="note" data-tip="每道题展开详细评分标准后，在一个输入框里写完评分细则；进阶写法如 tol=0.1、kw=甲|乙、re=^A[、.]，不确定可留空。"></span></h2>
           <svg class="ico ico-btn chev" aria-hidden="true"><use href="#i-chev"></use></svg>
         </header>
         <div class="panel-body">
@@ -524,7 +555,7 @@
 
     <button class="sidebar-toggle" data-sidebar-toggle="grading" type="button"
             aria-label="收起侧边栏（题目与评分标准）" aria-expanded="true" title="收起侧边栏"
-            data-tip="收起侧边栏，扩大右侧工作区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span><span class="sidebar-toggle-label" aria-hidden="true">评分标准</span></button>
+            data-tip="收起侧边栏，扩大右侧工作区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span></button>
 
     <!-- ============ 右侧工作区 ============ -->
     <main class="workspace">
@@ -532,6 +563,8 @@
       <div class="run-strip" id="runStrip">
         <div class="btn-row">
           <button class="btn btn-primary btn-next" id="btnRun">开始阅卷</button>
+          <button class="btn btn-primary btn-sm" id="btnQmarkOpen" hidden
+                  title="这些题判分方式设为「人工判分」，不会发给模型；按份看裁好的作答图直接给分，给完自动并入总分与统计">人工阅卷</button>
           <button class="btn btn-ghost btn-sm" id="btnCalibration" title="正式阅卷前，抽几份让 AI 和你各自盲改、对比逐题一致率（可选，不写成绩、不拦阅卷）">试判校准（可选）</button>
           <button class="btn btn-ghost btn-sm" id="btnRestartGrading" hidden
                   title="清空进度与本任务全部成绩，从第一份重新开始阅卷">重新开始阅卷</button>
@@ -565,7 +598,6 @@
         <button class="tab" data-tab="scores">评分结果</button>
         <button class="tab" data-tab="stats">统计分析</button>
         <button class="tab" data-tab="weakness">薄弱分析</button>
-        <button class="tab" data-tab="help">说明与规范</button>
       </nav>
 
       <!-- Tab 2 · 评阅情况：缩略图列表 + 预览 + 逐题识别结果 -->
@@ -685,9 +717,6 @@
       </section>
 
       <!-- Tab 5 -->
-      <section class="tab-pane" data-pane="help">
-        <div class="doc" id="helpBody"></div>
-      </section>
     </main>
 
   </div>
@@ -701,7 +730,7 @@
     <aside class="assistant-side" id="assistantSidebar">
       <section class="panel assistant-memory-panel">
         <header class="panel-head assistant-memory-head">
-          <h2><span class="idx">1</span>长期记忆（全局一份） <span class="info-tip" tabindex="0" role="note" data-tip="这里随时新增一条；已保存内容收在查看 / 管理里，按类别整理。"></span></h2>
+          <h2>长期记忆（全局一份） <span class="info-tip" tabindex="0" role="note" data-tip="这里随时新增一条；已保存内容收在查看 / 管理里，按类别整理。"></span></h2>
           <button class="link-btn" id="btnAssistantMemoryManage">查看 / 管理（0）</button>
         </header>
         <div class="panel-body">
@@ -723,7 +752,7 @@
 
       <section class="panel assistant-drafts-panel">
         <header class="panel-head assistant-drafts-head">
-          <h2><span class="idx">2</span>待应用结果 <span class="info-tip" tabindex="0" role="note" data-tip="应用时若目标题已有答案、细则或材料，会先确认再覆盖。"></span></h2>
+          <h2>待应用结果 <span class="info-tip" tabindex="0" role="note" data-tip="应用时若目标题已有答案、细则或材料，会先确认再覆盖。"></span></h2>
           <div class="assistant-draft-actions">
             <button class="btn btn-step btn-sm" id="btnAssistantGenerateAll" title="根据当前草稿生成评分细则">生成细则</button>
             <button class="btn btn-step btn-sm" id="btnAssistantApplyAll">全部应用</button>
@@ -739,11 +768,11 @@
 
     <button class="sidebar-toggle" data-sidebar-toggle="assistant" type="button"
             aria-label="收起侧边栏（长期记忆与待应用结果）" aria-expanded="true" title="收起侧边栏"
-            data-tip="收起侧边栏，扩大对话区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span><span class="sidebar-toggle-label" aria-hidden="true">记忆 / 草稿</span></button>
+            data-tip="收起侧边栏，扩大对话区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span></button>
 
     <section class="panel assistant-chat-panel">
       <header class="panel-head assistant-chat-head">
-        <h2><span class="idx">3</span>与助手沟通阅卷需求</h2>
+        <h2>与助手沟通阅卷需求</h2>
         <button class="btn btn-ghost btn-sm btn-danger-ghost" id="btnAssistantClearChat">清空会话</button>
       </header>
       <div class="panel-body assistant-chat-body">
@@ -762,19 +791,15 @@
             <button type="button" class="btn btn-ghost btn-sm" id="assistantDiagnosticCopy" hidden title="把模型这次返回的完整内容复制到剪贴板，方便发给协助者定位">复制原文</button>
           </div>
         </details>
-        <div class="assistant-quick">
-          <button class="link-btn" data-assistant-quick="16（1）材料：……&#10;标准答案：……">插入示例：材料题</button>
-          <button class="link-btn" data-assistant-quick="以后历史材料题都先判断是否照抄原文，再按要点给分，记住。">插入示例：记住习惯</button>
-        </div>
         <div class="assistant-input">
-          <div class="assistant-qid-basis" role="note">材料 / 答案 / 细则仅对应批改区现有题号。补充漏题请前往「试卷批改」。</div>
           <div class="assistant-attach-row">
             <button class="btn btn-ghost btn-sm" id="btnAssistantAttach" title="发送 Word / PDF / 文本文件给助手：内容会在本地提取为文字后随消息发出，文件本身不上传">📎 发送文件</button>
             <input type="file" id="assistantFileInput" multiple hidden accept=".docx,.doc,.pdf,.txt,.md,.markdown,.csv,.html,.htm,.log" />
             <span class="assistant-attach-hint">支持 Word / PDF(文字版) / txt / md / csv / html，本地提取文字</span>
+            <span class="assistant-qid-basis" role="note">材料 / 答案 / 细则仅对应批改区现有题号，补充漏题请前往「试卷批改」。</span>
           </div>
           <div class="assistant-attach-chips" id="assistantAttachChips" hidden></div>
-          <textarea id="assistantInput" rows="4" spellcheck="false" placeholder="例如：第 16 题的材料是……；标准答案是……。也可以点「发送文件」直接发 Word / PDF。"></textarea>
+          <textarea id="assistantInput" rows="7" spellcheck="false" placeholder="例如：第 16 题的材料是……；标准答案是……。也可以点「发送文件」直接发 Word / PDF。"></textarea>
           <div class="btn-row end assistant-send-row">
             <button class="btn btn-ghost btn-sm assistant-knowledge-btn" id="btnAssistantKnowledge" disabled
               title="用于薄弱分析：基于已生成的材料/答案草稿，再请求模型为每题生成知识点标签">生成知识点标签</button>
@@ -1757,6 +1782,21 @@
   </div>
 </div>
 
+<!-- 人工阅卷：判分方式设为「人工判分」的题不发给模型，在这里选一道题逐份给分，分数自动并入总分与统计 -->
+<div class="calibration-mask" id="qmarkModal" hidden>
+  <div class="calibration-card calibration-card--wide" role="dialog" aria-modal="true" aria-labelledby="qmarkTitle">
+    <header class="calibration-head">
+      <h2 id="qmarkTitle">人工阅卷</h2>
+      <span class="calibration-steps">判分方式为「人工判分」的题 AI 不参与；逐份看作答给分，可随时回评改分</span>
+      <button class="btn btn-ghost btn-sm" id="btnQmarkClose">关闭</button>
+    </header>
+    <div class="calibration-body">
+      <div class="cal-page-tabs qmark-qids" id="qmarkQids"></div>
+      <div class="qmark-main" id="qmarkBody"></div>
+    </div>
+  </div>
+</div>
+
 <!-- 考试分析卡导出面板 -->
 <div class="calibration-mask" id="exportCardModal" hidden>
   <div class="export-card-card" role="dialog" aria-modal="true" aria-labelledby="exportCardTitle">
@@ -1816,7 +1856,7 @@
   </div>
   <div class="nh-body">
     <div class="nh-target">左侧面板可以收起 / 展开</div>
-    <div class="nh-action">点面板右边那条竖栏（带 ‹ 箭头、写着面板名），或按 Ctrl+B，侧栏收起后工作区更宽；竖栏仍在原位，再点一次就展开。</div>
+    <div class="nh-action">点面板右边那枚 ‹ 把手，或按 Ctrl+B，侧栏收起后工作区更宽；把手仍在原位、箭头翻转，再点一次就展开。</div>
   </div>
 </aside>
 <aside class="next-hint" id="nextHint" hidden aria-live="polite" role="status">

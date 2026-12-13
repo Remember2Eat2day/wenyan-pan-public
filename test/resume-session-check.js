@@ -4,7 +4,7 @@
  * 启动会话恢复（桌面版终态）的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5216
- *   msedge --headless=new --remote-debugging-port=9353 --user-data-dir=%TEMP%\asg-resume-profile http://127.0.0.1:5216/
+ *   msedge --headless=new --remote-debugging-port=9353 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-resume-profile http://127.0.0.1:5216/
  *   CDP_PORT=9353 APP_URL=http://127.0.0.1:5216/ node test/resume-session-check.js
  *
  * 覆盖：桌面版 + currentTask 命中归档摘要时启动弹窗；「开始新会话」不加载不清数据；

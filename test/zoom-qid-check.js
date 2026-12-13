@@ -4,7 +4,7 @@
  * 800% 视图缩放 / Ctrl+滚轮 / 识别题号弹窗两栏布局的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5196
- *   msedge --headless=new --remote-debugging-port=9336 --user-data-dir=%TEMP%\asg-zoom-profile http://127.0.0.1:5196/
+ *   msedge --headless=new --remote-debugging-port=9336 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-zoom-profile http://127.0.0.1:5196/
  *   CDP_PORT=9336 APP_URL=http://127.0.0.1:5196/ node test/zoom-qid-check.js
  */
 const CDP_PORT = Number(process.env.CDP_PORT || 9336);
@@ -50,11 +50,16 @@ class Cdp {
   }
 }
 
+// 断言计数：这些套件以前只 print 一句散文汇总，门禁的「零断言即不通过」会把它们
+// 全读成假绿灯（2026-12-11 浏览器档首跑实测）。ck() 让每条断言自己报数。
+let checks = 0;
+function ck(cond, msg) { if (!cond) throw new Error(msg); checks++; return true; }
+
 (async () => {
   const targets = await getJSON(`http://127.0.0.1:${CDP_PORT}/json`);
   const page = targets.find((t) => t.type === 'page' && (t.url === APP_URL || t.url.startsWith('about:blank')))
     || targets.find((t) => t.type === 'page');
-  if (!page) throw new Error('未找到页面目标');
+  ck(!(!page), '未找到页面目标');
   const cdp = await Cdp.connect(page.webSocketDebuggerUrl);
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
@@ -74,8 +79,7 @@ class Cdp {
     return { files: state.files.length, ratio: +(1100 / 800).toFixed(3) };
   })()`);
   console.log('上传:', JSON.stringify(upload));
-  if (upload.files !== 1) throw new Error('测试卡未上传成功');
-
+  ck(!(upload.files !== 1), '测试卡未上传成功');
   // 切到标注页，确保舞台有真实尺寸
   await cdp.eval(`(function(){
     setActiveFile(state.files[0].id);
@@ -101,8 +105,7 @@ class Cdp {
   if (zoom.zoom !== 8 || zoom.annoLabel !== '800%' || zoom.omrLabel !== '100%') {
     throw new Error('800% 缩放未生效或两区未独立');
   }
-  if (!zoom.scrollable) throw new Error('800% 下舞台应可滚动');
-
+  ck(!(!zoom.scrollable), '800% 下舞台应可滚动');
   // 2) 普通滚轮不改缩放；Ctrl+滚轮才缩放
   const wheel = await cdp.eval(`(function(){
     const stage = document.querySelector('#annoStage');
@@ -115,9 +118,8 @@ class Cdp {
     return { before, afterPlain, afterCtrl };
   })()`);
   console.log('滚轮逻辑:', JSON.stringify(wheel));
-  if (wheel.afterPlain !== wheel.before) throw new Error('普通滚轮仍在缩放，未解除冲突');
-  if (!(wheel.afterCtrl > wheel.before)) throw new Error('Ctrl+滚轮未缩放');
-
+  ck(!(wheel.afterPlain !== wheel.before), '普通滚轮仍在缩放，未解除冲突');
+  ck(!(!(wheel.afterCtrl > wheel.before)), 'Ctrl+滚轮未缩放');
   // 3) 识别题号弹窗：两栏 + 图像最大化 + overlay 与图片对齐
   const qid = await cdp.eval(`(function(){
     setStageZoom(1, null, 'anno');
@@ -141,10 +143,9 @@ class Cdp {
     };
   })()`);
   console.log('题号弹窗:', JSON.stringify(qid));
-  if (qid.heightRatio < 0.6) throw new Error('题号弹窗图像仍过小：高度仅占视口 ' + qid.heightRatio);
-  if (!qid.overlayAligned || !qid.wrapAligned) throw new Error('overlay/容器未与图片对齐');
-  if (qid.sideStartRatio < 0.5) throw new Error('未形成左右两栏');
-
+  ck(!(qid.heightRatio < 0.6), '题号弹窗图像仍过小：高度仅占视口 ' + qid.heightRatio);
+  ck(!(!qid.overlayAligned || !qid.wrapAligned), 'overlay/容器未与图片对齐');
+  ck(!(qid.sideStartRatio < 0.5), '未形成左右两栏');
   // 4) 放大后的图里拖框，归一化坐标必须准确
   const crop = await cdp.eval(`(function(){
     const img = document.querySelector('#qidCropImg');
@@ -161,6 +162,6 @@ class Cdp {
     throw new Error('两栏布局后框选坐标错位：' + JSON.stringify(crop));
   }
 
-  console.log('\n通过：800% 缩放、Ctrl+滚轮、题号弹窗两栏放大与框选坐标均正确。');
+  console.log('\n通过 ' + checks + ' 项，失败 0 项：800% 缩放、Ctrl+滚轮、题号弹窗两栏放大与框选坐标均正确。');
   process.exit(0);
 })().catch((e) => { console.error('失败:', e.message); process.exit(1); });

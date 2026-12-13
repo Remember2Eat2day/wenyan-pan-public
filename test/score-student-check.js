@@ -4,7 +4,7 @@
  * 评分区自愈式独立选中态的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5204
- *   msedge --headless=new --remote-debugging-port=9341 --user-data-dir=%TEMP%\asg-score-student-profile http://127.0.0.1:5204/
+ *   msedge --headless=new --remote-debugging-port=9341 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-score-student-profile http://127.0.0.1:5204/
  *   CDP_PORT=9341 APP_URL=http://127.0.0.1:5204/ node test/score-student-check.js
  *
  * 覆盖：评阅情况切卡不联动评分区 / 评分区切学生不改全局态 /

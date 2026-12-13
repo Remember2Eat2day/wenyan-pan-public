@@ -61,7 +61,8 @@ const state = {
   stats: { passLine: 0.6, excellentLine: 0.85, weakThreshold: 0.6, minQuestions: 2, histBuckets: 6 },
   // AI 建议评价维度（按科目，老师可自定义）：独立持久化到 aidims.v1，不混进 channel/settings 主对象。
   aiDims: {},
-  image: { maxDim: 1600, quality: 0.85, columnMaxDim: 2600, columnSensitivity: 0.5, regionMaxDim: 1600 },
+  // ignoreRedInk：识别时提示模型忽略老师红笔批改痕迹，默认关闭（1.7.7），开关在「答卷导入」页
+  image: { maxDim: 1600, quality: 0.85, columnMaxDim: 2600, columnSensitivity: 0.5, regionMaxDim: 1600, ignoreRedInk: false },
   // 自动对齐（机读卡）：空白模板 + 四角黑方块 + OpenCV ECC
   // 只提示不拦分；失败降级原图。enabled 默认 false，需老师上传模板后开启。
   align: {
@@ -164,6 +165,12 @@ const state = {
   rubricOpen: {},       // 题号 -> 评分细则面板是否展开
   rubricSamples: null,  // 服务端下发的细则示例模板
   corrections: {},   // 稳定键「文件名#页数」-> { qid: {answer, score, status, note} }（跨重启保留，重传同名卡找回）
+  // 人工阅卷窗口：运行时状态。save 是当前份的保存闭包（回车/数字键共用），
+  // panel 控制「回评 / 看答案」浮层，quick 是「点分数就提交」开关，buf 是数字键缓冲。
+  qmark: { open: false, qid: '', idx: 0, zoom: 1, tx: 0, ty: 0, token: 0, save: null,
+    panel: '', jump: 'pending', quick: false, buf: '', digit: null, back: null },
+  // 断点续评落点：{ task, key }，key 是答题卡的稳定键；只记位置，不动成绩。
+  qmarkResume: null,
   running: false,
   runStage: 'idle',   // idle / preparing / running / stopping
   runAbort: null,     // AbortController，用于停止正在进行的阅卷
@@ -451,6 +458,29 @@ function initInfoTips() {
 function logUiError(scope, error) {
   console.warn('[文砚判] ' + scope, error);
 }
+
+/* 未捕获异常的显式出口：桌面版没有 devtools，以前启动期一抛错就只剩「界面完整、
+   按钮全失灵」，用户无从知道发生过什么。这里兜住同步异常与 Promise 拒绝，
+   提示走 toast（单槽位，所以同文案 4s 内不重发、15s 内最多弹 5 条，超量只进 console）。 */
+const UI_ERR_WINDOW_SAME_MS = 4000;
+const UI_ERR_BURST_MS = 15000;
+const UI_ERR_BURST_MAX = 5;
+let uiErrLast = null;
+let uiErrBurst = { start: 0, count: 0 };
+function reportUiError(scope, error) {
+  console.error('[文砚判] ' + scope, error);
+  const msg = String((error && (error.message || error.reason || error.toString && error.toString())) || error || '未知错误').slice(0, 120);
+  const now = Date.now();
+  if (uiErrLast && uiErrLast.msg === msg && now - uiErrLast.at < UI_ERR_WINDOW_SAME_MS) return;
+  uiErrLast = { msg, at: now };
+  if (now - uiErrBurst.start > UI_ERR_BURST_MS) uiErrBurst = { start: now, count: 0 };
+  uiErrBurst.count++;
+  if (uiErrBurst.count > UI_ERR_BURST_MAX) return;
+  try { toast(scope + '：' + msg, 'err', 6000); } catch (e) { /* toast 自身不可用时只留 console */ }
+}
+// 不带 capture：资源加载错误不冒泡，这里只会收到真正的未捕获 JS 异常。
+window.addEventListener('error', (e) => reportUiError('界面异常', e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => reportUiError('界面异常', e.reason));
 
 function toast(msg, kind, duration) {
   const t = $('#toast');
@@ -858,6 +888,11 @@ function loadSettings() {
         cleanedAt: Number(saved.currentTask.cleanedAt) || 0
       };
     }
+    // 断点续评落点：结构不对就丢掉，宁可退回第一份也不跳到一个不存在的卡上。
+    const qr = saved.qmarkResume;
+    state.qmarkResume = (qr && typeof qr === 'object' && typeof qr.key === 'string' && qr.key.trim())
+      ? { task: clipText(String(qr.task || ''), 80), key: clipText(qr.key, 200) }
+      : null;
   }
   if (!state.grading.questions || !state.grading.questions.length) {
     state.grading.questions = [];
@@ -865,7 +900,8 @@ function loadSettings() {
   // 旧数据自愈：把遗留 / 非法题型值（如 essay）归一化为合法评分方式，
   // 否则行内判分方式按钮会渲染成空文字（隐形按钮），判分链路也会走错分支。
   state.grading.questions.forEach((q) => {
-    if (q && typeof q === 'object') q.type = normalizeQuestionType(q.type);
+    if (!q || typeof q !== 'object') return;
+    q.type = normalizeQuestionType(q.type);
   });
   if (!state.grading.materials || typeof state.grading.materials !== 'object' || Array.isArray(state.grading.materials)) {
     state.grading.materials = {};
@@ -1029,6 +1065,10 @@ function saveSettings() {
       reference: { ...state.reference },
       assistant: normalizeAssistantState(state.assistant),
       corrections: normalizeCorrections(state.corrections),
+      // 人工阅卷看到哪一份了：下次开窗直接接上，不影响任何成绩。
+      qmarkResume: state.qmarkResume && state.qmarkResume.key
+        ? { task: clipText(String(state.qmarkResume.task || ''), 80), key: clipText(String(state.qmarkResume.key), 200) }
+        : null,
       omr: { ...state.omr },
       theme: state.theme,
       accent: state.accent,
@@ -1201,7 +1241,8 @@ const ACCENT_PRESETS = [
   { key: 'jade', label: '青绿', hex: '#3f8f78' },
   { key: 'cyan', label: '雾青', hex: '#4a8a91' },
   { key: 'blue', label: '靛蓝', hex: '#557f9e' },
-  { key: 'purple', label: '藕紫', hex: '#7c6f9b' }
+  { key: 'purple', label: '藕紫', hex: '#7c6f9b' },
+  { key: 'violet', label: '罗兰紫', hex: '#6d5bd0' }
 ];
 
 function hexToRgb(hex) {
@@ -1281,6 +1322,37 @@ function renderAccentSwatches() {
   if (input && /^#[0-9a-f]{6}$/i.test(String(state.accent))) input.value = state.accent;
 }
 
+/** WCAG 相对亮度与对比度：只给发送按钮底色按需压深/提亮用。 */
+function relLum(hex) {
+  const c = hexToRgb(hex);
+  const lin = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+  return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+function contrastRatio(a, b) {
+  const l1 = relLum(a);
+  const l2 = relLum(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+/** 底色朝黑（浅色）或白（夜间）逐步混到 4.5:1 就停，已经达标的主题色一动不动。 */
+function sendBackground(base, onAccent, dark) {
+  for (let t = 0; t <= 60; t++) {
+    const bg = mixHex(base, dark ? '#ffffff' : '#000000', t / 100);
+    if (contrastRatio(onAccent, bg) >= 4.5) return bg;
+  }
+  return mixHex(base, dark ? '#ffffff' : '#000000', 0.6);
+}
+
+/** 抬起卡上的主色小字：底色是 --primary-softer，文字朝黑（浅色）/朝白（夜间）逐步混到与它达 4.6:1 就停。
+    与 sendBackground 同构，只是目标底从「on-accent 压在按钮上」换成「字压在柔和主题底上」。
+    目标取 4.6 而不是 4.5：卡片是渐变底，尾端混了半透明的 --panel，实测边缘值会卡在 4.45~4.49，
+    多留 0.1 余量把这种擦线一次消掉。 */
+function softerInk(base, softer, dark) {
+  for (let t = 0; t <= 60; t++) {
+    const ink = mixHex(base, dark ? '#ffffff' : '#000000', t / 100);
+    if (contrastRatio(ink, softer) >= 4.6) return ink;
+  }
+  return mixHex(base, dark ? '#ffffff' : '#000000', 0.6);
+}
 /** 把主题色落到 body 内联变量：优先于 body.dark 的静态变量，深浅色各自生成柔和色。 */
 function applyAccent() {
   const dark = document.body.classList.contains('dark');
@@ -1292,6 +1364,15 @@ function applyAccent() {
     '--primary-softer': pal.softer
   };
   Object.keys(vars).forEach((k) => document.body.style.setProperty(k, vars[k]));
+
+  // 发送按钮：底色按需压深/提亮，保证 --on-accent 文字达到 4.5:1；只作用于 .assistant-send
+  const onAccentRaw = getComputedStyle(document.body).getPropertyValue('--on-accent').trim();
+  const onAccent = /^#[0-9a-f]{6}$/i.test(onAccentRaw) ? onAccentRaw : (dark ? '#0d1310' : '#ffffff');
+  const sendBg = sendBackground(pal.base, onAccent, dark);
+  document.body.style.setProperty('--send-bg', sendBg);
+  document.body.style.setProperty('--send-bg-hover', mixHex(sendBg, dark ? '#ffffff' : '#000000', 0.08));
+  /* 抬起卡上的主色小字（.link / .link-btn / 题号 / .pkg-option em）：按 --primary-softer 实算 */
+  document.body.style.setProperty('--on-softer', softerInk(pal.base, pal.softer, dark));
 
   // 全站背景层级：默认青绿走 styles.css 的原生静态值（外观零变化），其他主题色才用派生色覆盖
   const derived = {
@@ -3731,7 +3812,7 @@ const RULE_TIP = {
   keyword: '进阶设置：kw=甲|乙 关键词、kp=2 每个关键词分值、ao=1 全部命中才得分',
   regex: '进阶设置：re=^A[、.] 正则写法',
   ai: '进阶设置：mr=0.3 至少给三成分（有内容但表述不完整时）',
-  manual: '人工判分题：先按 0 分计并附提示，由您在改分面板里给分'
+  manual: '人工判分题：整题不发给模型，阅卷后在「人工阅卷」里逐份给分；没给分的暂按 0 分计并标「待人工给分」'
 };
 
 function formatRules(q) {
@@ -3830,7 +3911,9 @@ function questionRowStatus(q, base) {
   const rubric = rubricTextOf(q).trim() ? '细则✓' : '细则·';
   const kp = q && q.knowledgePoints ? q.knowledgePoints : {};
   const knowledge = (kp.primary || kp.secondary) ? '知识点✓' : '';
-  return [material, answer, rubric, knowledge].filter(Boolean).join('  ');
+  // 作答形式在列表里就要认得出来：图形题与混合题的判分链路跟纯文字题不同
+  const visual = q && q.visual === 'mixed' ? '图文题' : (q && q.visual ? '图形题' : '');
+  return [material, answer, rubric, knowledge, visual].filter(Boolean).join('  ');
 }
 
 function refreshQuestionRow(idx) {
@@ -3887,11 +3970,15 @@ function openTypePopover(anchor, idx) {
     const b = el('button', 'ui-popover-item' + (normalizeQuestionType(q.type) === key ? ' active' : ''), TYPE_LABEL[key]);
     b.type = 'button';
     b.addEventListener('click', () => {
+      const wasManual = isManualType(q);
       q.type = key;
       saveSettings();
       closeTypePopover();
       renderRules();
       if ($('#questionEditorModal') && !$('#questionEditorModal').hidden) renderQuestionEditor();
+      if (isManualType(q) && !wasManual) {
+        toast('第 ' + (q.id || '') + ' 题改为人工判分：不再发给模型，之后在「人工阅卷」里逐份给分', 'ok', 6000);
+      }
     });
     layer.appendChild(b);
   });
@@ -3951,6 +4038,7 @@ function beginPointsEdit(btn, idx) {
 function renderRules() {
   const box = $('#rulesBody');
   if (!box) return;
+  renderQmarkEntry(); // 题目增删、改成人工判分，入口按钮上的题数与待给分份数都要跟着变
   const scrollTop = box.scrollTop;
   box.innerHTML = '';
   if (!state.grading.questions.length) {
@@ -4016,7 +4104,7 @@ function renderRules() {
     // 按题指定接入（1.3.1）：行上只留一颗红点，不占文字宽度；具体用哪个模型写进题目弹窗。
     // 每行都挂这个节点（没命中就保持透明），行是固定五列网格，少一个子元素会把 × 挤到第二行。
     const modelMark = el('span', 'rule-row-model');
-    const modelTip = questionChannelRowLabel(q.id);
+    const modelTip = isManualType(q) ? '' : questionChannelRowLabel(q.id);
     if (modelTip) {
       modelMark.classList.add('is-on');
       modelMark.title = modelTip;
@@ -4044,6 +4132,234 @@ function editorField(label, node, hint) {
   return wrap;
 }
 
+/* 参考答案图（B1-a）：图随题目走，因为 task-archive.js 是 grading: clone(state.grading)
+   整份进快照，归档 / 恢复 / 精简包都自动跟随，不必改数据格式。代价是 manifest.json 变大，
+   所以上限卡死：单张压缩后 400KB、全卷合计 1.2MB。 */
+const REF_IMAGE_MAX_BYTES = 400 * 1024;
+const REF_IMAGE_TOTAL_MAX_BYTES = 1.2 * 1024 * 1024;
+const REF_IMAGE_MAX_DIM = 1400;
+
+/** dataURL 的近似字节数（base64 每 4 字符 ≈ 3 字节）。 */
+function refImageBytes(dataUrl) {
+  const s = String(dataUrl || '');
+  const i = s.indexOf(',');
+  if (i < 0) return 0;
+  return Math.floor((s.length - i - 1) * 3 / 4);
+}
+
+/** 全卷已占用的参考答案图字节数（可排除某题，用于替换时重算）。 */
+function refImageTotalBytes(exceptIndex) {
+  return (state.grading.questions || []).reduce((sum, x, i) => {
+    if (i === exceptIndex || !x || !x.refImage) return sum;
+    return sum + refImageBytes(x.refImage);
+  }, 0);
+}
+
+/** 从 dataURL 载入图片：主进程取回的剪贴板图走这条，不必先解成 Blob。 */
+function loadImageFromDataUrl(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const done = (fn, value) => { clearTimeout(timer); fn(value); };
+    const timer = setTimeout(() => done(reject, new Error('图片解码超时（超过 ' + Math.round(IMAGE_DECODE_TIMEOUT_MS / 1000) + ' 秒）')), IMAGE_DECODE_TIMEOUT_MS);
+    img.onload = () => done(resolve, img);
+    img.onerror = () => done(reject, new Error('图片无法解码'));
+    img.src = dataUrl;
+  });
+}
+
+/** 压缩并校验参考答案图：长边夹到 1400、JPEG 0.7；超限直接拒绝并说明怎么办。入参可为 File/Blob 或 dataURL。 */
+async function compressRefImage(src) {
+  const img = typeof src === 'string' ? await loadImageFromDataUrl(src) : await loadImageElement(src);
+  const w0 = Number(img.naturalWidth || img.width) || 0;
+  const h0 = Number(img.naturalHeight || img.height) || 0;
+  if (!w0 || !h0) throw new Error('读不到图片尺寸，请换一张或重新截图');
+  const scale = Math.min(1, REF_IMAGE_MAX_DIM / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * scale));
+  const h = Math.max(1, Math.round(h0 * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  const out = canvas.toDataURL('image/jpeg', 0.7);
+  const bytes = refImageBytes(out);
+  if (!bytes) throw new Error('图片压缩失败');
+  if (bytes > REF_IMAGE_MAX_BYTES) {
+    throw new Error('这张图截得太大了（压缩后仍有 ' + Math.round(bytes / 1024) + 'KB，单张上限 '
+      + Math.round(REF_IMAGE_MAX_BYTES / 1024) + 'KB）——只框答案图那一小块，别截整屏');
+  }
+  return out;
+}
+
+/* 参考答案图的四条取图入口（1.7.13）：上传 / 系统截图 / 粘贴 / 拖拽。
+   全部汇到同一个 applyRefImage 出口——压缩、单张 400KB、全卷 1.2MB 只有这一处判断，
+   任何入口都不给绕开的机会，也就不必在每个入口重复一遍上限判断。 */
+async function applyRefImage(src, verb) {
+  const q = state.grading.questions[questionEditorIndex];
+  if (!q) return false;
+  if (!visualModeOfLocal(q)) {
+    toast('这道题的作答形式是「纯文字」，不看参考答案图；先把档位改成「图文混合」或「纯图形」', 'warn', 6000);
+    return false;
+  }
+  try {
+    const dataUrl = await compressRefImage(src);
+    const next = refImageTotalBytes(questionEditorIndex) + refImageBytes(dataUrl);
+    if (next > REF_IMAGE_TOTAL_MAX_BYTES) {
+      toast('全卷参考答案图合计将超过 1.2MB，请先移除其它题的参考图', 'err', 6000);
+      return false;
+    }
+    q.refImage = dataUrl;
+    saveSettings();
+    renderQuestionEditor();
+    toast(verb + '（约 ' + Math.round(refImageBytes(dataUrl) / 1024) + 'KB）', 'ok');
+    return true;
+  } catch (e) {
+    toast((e && e.message) || '参考答案图处理失败', 'err', 6000);
+    return false;
+  }
+}
+
+/* 借 Windows 自带截图做选区：我们只负责「把窗口藏好」和「把图取回来」，
+   选区、多显示器、DPI 全交给系统，因此不需要常驻热键，也不与微信/QQ 的截图键冲突。
+   refSnipWatch 只在点过「截图」之后非空，且只兑现一次——剪贴板里躺着早先复制的别的图时，
+   靠指纹比对挡住，宁可不动也不误填。 */
+let refSnipWatch = null;
+const REF_SNIP_TTL_MS = 5 * 60 * 1000;
+const REF_SNIP_FALLBACK = '唤不起系统截图：请直接按 Win+Shift+S，再回到这个窗口 Ctrl+V';
+
+function refImageEditorOpen() {
+  const modal = $('#questionEditorModal');
+  return !!(modal && !modal.hidden && state.grading.questions[questionEditorIndex]);
+}
+
+function refImageSnipReady() {
+  const cap = window.WenyanCapture;
+  return !!(cap && cap.available && cap.snip && cap.clipboardImage);
+}
+
+async function launchSystemSnip() {
+  if (!refImageSnipReady()) { toast(REF_SNIP_FALLBACK, 'warn', 7000); return; }
+  const cap = window.WenyanCapture;
+  let before = '';
+  try {
+    const r = await cap.clipboardImage({ wantImage: false });
+    before = (r && r.hash) || '';
+  } catch (e) { before = ''; }
+  refSnipWatch = { hash: before, at: Date.now() };
+  const r = await cap.snip().catch(() => null);
+  if (!r || !r.ok) {
+    refSnipWatch = null;
+    toast((r && r.message) || REF_SNIP_FALLBACK, 'warn', 7000);
+  }
+}
+
+async function consumeSnipImage() {
+  if (!refSnipWatch) return;
+  const seen = refSnipWatch;
+  refSnipWatch = null;
+  if (Date.now() - seen.at > REF_SNIP_TTL_MS) return;
+  if (!refImageEditorOpen()) return;
+  const r = await window.WenyanCapture.clipboardImage({ wantImage: true }).catch(() => null);
+  if (!r || !r.ok || !r.dataUrl) {
+    toast('没拿到图，也可以在这个窗口直接 Ctrl+V', 'warn', 6000);
+    return;
+  }
+  if (seen.hash && r.hash === seen.hash) return;
+  await applyRefImage(r.dataUrl, '已取用刚截的图');
+}
+
+/** 从粘贴/拖拽事件里挑出第一张图片；没有图片就返回 null（粘文字必须原样放行）。 */
+function imageFromTransfer(transfer) {
+  const items = transfer && transfer.items;
+  if (items) {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.kind === 'file' && /^image\//i.test(it.type || '')) return it.getAsFile();
+    }
+  }
+  const files = transfer && transfer.files;
+  if (files) {
+    for (let i = 0; i < files.length; i++) {
+      if (/^image\//i.test(files[i].type || '')) return files[i];
+    }
+  }
+  return null;
+}
+
+/** 把图片文件拖到参考答案图区块上即可取用；拖进来的不是图片就什么都不动。 */
+function bindRefImageDrop(box) {
+  box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('drop'); });
+  box.addEventListener('dragleave', () => box.classList.remove('drop'));
+  box.addEventListener('drop', (e) => {
+    e.preventDefault();
+    box.classList.remove('drop');
+    const f = imageFromTransfer(e.dataTransfer);
+    if (f) applyRefImage(f, '已拖入参考答案图');
+  });
+}
+
+/**
+ * 按题目当前档位重新生成该题细则（方案 3）。
+ * 正常流程是助手先出答案、之后老师才在批改区标作答形式，此时已生成的细则是按纯文字写的；
+ * 这个入口让你标完档位就地重生成一次，不必回到助手区绕一圈。
+ */
+async function regenerateRubricForQuestion(index) {
+  const q = (state.grading.questions || [])[index];
+  if (!q) return;
+  const sourceText = String(state.reference && state.reference.sourceText || '').trim();
+  if (!sourceText) {
+    toast('还没有参考答案原文：请先到「参考答案」或助手区放入答案内容，才能重新生成细则', 'warn', 6000);
+    return;
+  }
+  const busy = beginBusy('正在按作答形式重新生成第 ' + q.id + ' 题细则…');
+  try {
+    const res = await fetch('/api/reference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: state.channel,
+        questions: [{
+          id: q.id, type: 'ai', points: Number(q.points) || 0,
+          standard: String(q.standard || ''), rubric: { text: '' },
+          visual: visualModeOfLocal(q)
+        }],
+        materials: { ...state.grading.materials || {} },
+        referenceText: sourceText,
+        only: q.id,
+        memory: state.assistant.memory,
+        subject: state.grading.subject || '',
+        stage: state.grading.stage || ''
+      })
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error((data.code ? '[' + data.code + '] ' : '') + (data.message || '细则生成失败'));
+    const item = (Array.isArray(data.items) ? data.items : [])
+      .find((x) => normalizeQid(x.qid) === normalizeQid(q.id));
+    const rubric = item && String(item.rubric || '').trim();
+    if (!rubric) { toast('模型没有给出该题细则，请稍后重试或手动填写', 'warn', 6000); return; }
+    const old = rubricTextOf(q).trim();
+    if (old && !window.confirm('将用新细则覆盖第 ' + q.id + ' 题现有细则，确认？')) return;
+    q.rubric = { text: rubric };
+    if (item && String(item.standard || '').trim() && !String(q.standard || '').trim()) {
+      q.standard = String(item.standard).trim();
+    }
+    saveSettings();
+    renderRules();
+    renderQuestionEditor();
+    toast('第 ' + q.id + ' 题细则已按「' + (visualModeOfLocal(q) === 'mixed' ? '图文混合' : visualModeOfLocal(q) === 'figure' ? '纯图形' : '纯文字') + '」重新生成', 'ok', 5000);
+  } catch (e) {
+    toast('重新生成细则失败：' + ((e && e.message) || String(e)), 'err', 7000);
+  } finally {
+    endBusy(busy);
+  }
+}
+
+/** 档位归一（前端侧）：历史布尔 true 按纯图形解释。 */
+function visualModeOfLocal(q) {
+  const v = q && q.visual;
+  if (!v) return '';
+  return v === 'mixed' ? 'mixed' : 'figure';
+}
+
 function renderQuestionEditor() {
   const body = $('#questionEditorBody');
   if (!body) return;
@@ -4069,8 +4385,12 @@ function renderQuestionEditor() {
   body.appendChild(editorField('题号', inpId));
 
   // 按题指定接入（1.3.1）：模型名不占题目行的宽度，红点悬停或打开这里看详情
-  const chanOut = el('div', 'q-editor-readonly', questionChannelEditorLabel(q.id));
-  body.appendChild(editorField('判分接入', chanOut));
+  // 人工判分的题根本不发给模型，接哪个都一样，直接把「互斥」说清楚。
+  const manualQ = isManualType(q);
+  const chanOut = el('div', 'q-editor-readonly', manualQ
+    ? '本题判分方式为「人工判分」：不发给模型，识别与判分都跳过，请在「人工阅卷」里逐份给分'
+    : questionChannelEditorLabel(q.id));
+  body.appendChild(editorField(manualQ ? '判分方式' : '判分接入', chanOut));
 
   const base = materialBaseOf(q.id);
   if (base) {
@@ -4096,6 +4416,85 @@ function renderQuestionEditor() {
     refreshQuestionRow(questionEditorIndex);
   });
   body.appendChild(editorField('标准答案', std));
+
+  /* 图形作答档位：关闭 / 图文混合（写+画）/ 纯图形（只画）。
+     理科卷上「纯作图」很少，多数是「算+画」「写+画」——一律按纯图形处理会把学生写的
+     方程式、计算过程整个丢掉，所以必须分档。历史数据里的布尔 true 按纯图形解释。 */
+  const vmode = visualModeOfLocal(q);
+  const visualSeg = el('div', 'q-editor-visual');
+  [['', '纯文字', '按文字作答判分，不看图'],
+    ['mixed', '图文混合', '文字照常转录判分，图形另发原图给模型看'],
+    ['figure', '纯图形', '不转录图形，整题只看原图判分']]
+    .forEach(([val, text, tip]) => {
+      const b = el('button', 'seg-btn' + (vmode === val ? ' active' : ''), text);
+      b.type = 'button';
+      b.title = tip;
+      b.addEventListener('click', () => {
+        if (vmode === val) return;
+        q.visual = val;
+        // 关档就丢掉参考图：留着没人读，只会白白撑大归档
+        if (!val) q.refImage = '';
+        saveSettings();
+        refreshQuestionRow(questionEditorIndex);
+        renderQuestionEditor();
+      });
+      visualSeg.appendChild(b);
+    });
+  body.appendChild(editorField('作答形式', visualSeg));
+
+  // 参考答案图（可选）：判分时先给模型看参考图、再看学生图，按要素比对。
+  // 上传 / 截图 / 粘贴 / 拖拽四个入口都只走 applyRefImage 这一个出口，压缩与上限不重复判。
+  if (vmode) {
+    const refBox = el('div', 'q-editor-ref');
+    refBox.appendChild(el('span', 'q-editor-ref-label', '参考答案图'));
+    const btnRow = el('div', 'q-editor-ref-btns');
+    const pick = document.createElement('input');
+    pick.type = 'file';
+    pick.accept = 'image/*';
+    pick.className = 'q-editor-ref-file';
+    pick.addEventListener('change', () => {
+      const f = pick.files && pick.files[0];
+      pick.value = '';
+      if (f) applyRefImage(f, '参考答案图已保存');
+    });
+    const upload = el('button', 'btn btn-ghost btn-sm', '上传文件');
+    upload.type = 'button';
+    upload.addEventListener('click', () => pick.click());
+    btnRow.appendChild(upload);
+    // 「截图」只在桌面版出现：浏览器版没有主进程，粘贴和拖拽照常可用
+    if (refImageSnipReady()) {
+      const snip = el('button', 'btn btn-ghost btn-sm', '截图');
+      snip.type = 'button';
+      snip.title = '唤起 Windows 截图：框住答案图后回到这里，图会自动填进来';
+      snip.addEventListener('click', () => { launchSystemSnip(); });
+      btnRow.appendChild(snip);
+    }
+    refBox.append(btnRow, pick,
+      el('p', 'q-editor-ref-hint', '只框答案图那一小块，别截整屏（单张压缩后上限 400KB）。也可以直接 Ctrl+V 粘贴，或把图拖进来。'));
+    if (q.refImage) {
+      const cur = el('div', 'q-editor-ref-cur');
+      const thumb = el('img', 'q-ref-thumb');
+      thumb.src = q.refImage;
+      thumb.alt = '参考答案图';
+      cur.append(thumb,
+        el('span', 'muted', Math.round(refImageBytes(q.refImage) / 1024) + ' KB'),
+        Object.assign(el('button', 'btn btn-ghost btn-sm', '移除'), { type: 'button' }));
+      cur.querySelector('button').addEventListener('click', () => {
+        q.refImage = '';
+        saveSettings();
+        renderQuestionEditor();
+      });
+      refBox.appendChild(cur);
+    }
+    bindRefImageDrop(refBox);
+    body.appendChild(refBox);
+
+    // 标完档位就地重生成细则：正常流程里细则是在标档之前生成的，不重算就还是纯文字那套
+    const regen = el('button', 'btn btn-ghost btn-sm', '按此档位重新生成该题细则');
+    regen.type = 'button';
+    regen.addEventListener('click', () => regenerateRubricForQuestion(questionEditorIndex));
+    body.appendChild(regen);
+  }
 
   // 知识点标签（1.1.6）：教材官方说法，主/次分开填；只展示与校对，不拦分。
   const kp = ensureKnowledgePoints(q);
@@ -4535,11 +4934,14 @@ function createAssistantDrafts(parsed) {
     const answer = lookupAssistantValue(parsed.answers, raw).trim();
     if (!material && !answer) return;
     const qidNote = (parsed.qidNotes && parsed.qidNotes[raw]) || '';
+    // 助手对「含画图作答」的建议（只可能是 mixed）：挂在草稿上，写回题目时再生效
+    const visualHint = (parsed.visual && parsed.visual[raw]) || '';
     const existing = state.assistant.drafts.find((d) => !d.applied && normalizeQid(d.qid) === key);
     if (existing) {
       if (material) existing.material = material;
       if (answer) existing.answer = answer;
       if (qidNote) existing.qidNote = qidNote;
+      if (visualHint) existing.visual = visualHint;
       created++;
       return;
     }
@@ -4551,6 +4953,7 @@ function createAssistantDrafts(parsed) {
       rubric: '',
       applied: false,
       createdAt: Date.now(),
+      ...(visualHint ? { visual: visualHint } : {}),
       ...(qidNote ? { qidNote } : {})
     });
     created++;
@@ -4564,6 +4967,8 @@ function draftRowStatus(d) {
   bits.push(String(d.material || '').trim() ? '材料✓' : '材料·');
   bits.push(String(d.answer || '').trim() ? '答案✓' : '答案·');
   bits.push(String(d.rubric || '').trim() ? '细则✓' : '细则·');
+  // 助手猜出来的「这题含画图」只是个待确认建议，带问号显示，避免被当成已设定
+  if (d.visual === 'mixed') bits.push('含作图?');
   return bits.join('  ');
 }
 
@@ -5311,7 +5716,9 @@ function assistantReferenceSource(drafts) {
       type: 'ai',
       points: hit && Number(hit.points) > 0 ? Number(hit.points) : 2,
       standard: String(d.answer || '').trim(),
-      rubric: { text: String(d.rubric || '').trim() }
+      rubric: { text: String(d.rubric || '').trim() },
+      // 档位随题目一起送进 /api/reference：细则生成才知道这题要拆图形要素
+      visual: d.visual || (hit && hit.visual) || ''
     };
   });
   const materials = {};
@@ -5478,6 +5885,8 @@ function applyAssistantDraft(id, opts) {
   }
   if (String(d.answer || '').trim()) q.standard = String(d.answer).trim();
   if (String(d.rubric || '').trim()) q.rubric = { text: String(d.rubric).trim() };
+  // 助手的作图建议只在老师没手动设过档位时生效，绝不覆盖已选的纯图形/图文混合
+  if (!q.visual && d.visual === 'mixed') q.visual = 'mixed';
   if (String(d.material || '').trim() && !(denied && denied.has(qidBase))) {
     setMaterialValueOf(materialBaseOf(q.id), String(d.material).trim());
   }
@@ -6482,14 +6891,14 @@ const OMR_FOLDS_KEY = 'answer-sheet-grader.omr-folds';
 
 function saveOmrFolds() {
   const stateMap = {};
-  $$('.omr-fold[data-omr-fold]').forEach((d) => { stateMap[d.dataset.omrFold] = !!d.open; });
+  $$('.omr-group[data-omr-fold]').forEach((d) => { stateMap[d.dataset.omrFold] = !!d.open; });
   try { localStorage.setItem(OMR_FOLDS_KEY, JSON.stringify(stateMap)); } catch (e) { /* noop */ }
 }
 
 function restoreOmrFolds() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(OMR_FOLDS_KEY) || '{}') || {}; } catch (e) { saved = {}; }
-  $$('.omr-fold[data-omr-fold]').forEach((d) => {
+  $$('.omr-group[data-omr-fold]').forEach((d) => {
     const key = d.dataset.omrFold;
     if (Object.prototype.hasOwnProperty.call(saved, key)) d.open = !!saved[key];
   });
@@ -6498,7 +6907,7 @@ function restoreOmrFolds() {
 function bindOmrFoldsOnce() {
   if (window.__omrFoldsBound) return;
   window.__omrFoldsBound = true;
-  $$('.omr-fold[data-omr-fold]').forEach((d) => d.addEventListener('toggle', saveOmrFolds));
+  $$('.omr-group[data-omr-fold]').forEach((d) => d.addEventListener('toggle', saveOmrFolds));
 }
 
 function renderOmr() {
@@ -7461,16 +7870,20 @@ function renderAnnotate() {
   renderAnnoTemplates();
   const bindHint = $('#annoBindHint');
   if (bindHint) {
+    /* 1.7.1：常态「本任务已绑定模板 X」不再常驻显示——它常年占着一行，
+       而绑定的是哪个模板，模板列表的高亮行与顶部下拉已经同时说明了。
+       只保留一种情况：用户把下拉换成了别的模板，此时本任务其实没变，
+       这个「以为改了其实没改」的提醒别处看不到，所以只有不一致时才弹。 */
     const bound = currentTemplateBinding();
     const active = state.templates.find((t) => t.id === state.annotate.templateId);
-    if (!bound) {
+    const switched = !!(bound && active && active.name !== bound.name);
+    if (switched) {
+      bindHint.hidden = false;
+      bindHint.textContent = '本任务仍绑定模板「' + bound.name + '」（' + bound.regions.length + ' 块区域）；'
+        + '当前选中的是「' + active.name + '」，未点「套用到全部卡」不会改变本任务。';
+    } else {
       bindHint.hidden = true;
       bindHint.textContent = '';
-    } else {
-      bindHint.hidden = false;
-      const switched = active && active.name !== bound.name;
-      bindHint.textContent = '本任务已绑定模板「' + bound.name + '」（' + bound.regions.length + ' 块区域）。'
-        + (switched ? '当前选中的是「' + active.name + '」；未点「套用到全部卡」不会改变本任务。' : '点「套用到全部卡」可重新绑定。');
     }
   }
   renderSourceWarnings();
@@ -8236,6 +8649,40 @@ function doneGroups() {
     (f.status === 'done' && f.result) || f.omrResult));
 }
 
+/**
+ * 判分失败、整卷没有结果的卡（v1.7.7 审计 A3）。
+ * doneGroups 不收它们，于是它们既不进均分分母、也不进任何导出，老师看不到是谁没判上，
+ * 「失败计数」还恒为 0。统计与导出都该把它们显式列出来。
+ * 按 g.id 比对：buildGroups 每次重建组对象，引用比较会把已判完的卷也算成失败。
+ */
+function failedGroups() {
+  const doneIds = new Set(doneGroups().map((g) => g.id));
+  return buildAllGroups().filter((g) => !doneIds.has(g.id)
+    && g.files.some((f) => f.status === 'error'));
+}
+
+/** 零分来路的短标签：导出表里区分「没识别到 / 没作答 / 分值读不出」，无异常返回空串。 */
+function zeroReasonTag(r) {
+  if (r.zeroReason === 'missing') return '未识别';
+  if (r.zeroReason === 'blank') return '未作答';
+  if (r.zeroReason === 'unparsed') return '分值待核';
+  return '';
+}
+
+/** 一份卷的「需留意」单元格，如「3未作答、5未识别」；人工校正过的题不再重复标。 */
+function attentionCellOf(results) {
+  const parts = [];
+  (results || []).forEach((r) => {
+    const tag = r.pending ? '待人工给分'
+      : (r.ungraded ? '未判'
+        : (zeroReasonTag(r) || (r.needsAttention
+          ? (r.visual === 'mixed' ? '图文题待复核' : r.visual ? '图形题待复核' : '')
+          : '')));
+    if (tag) parts.push(String(r.qid) + tag);
+  });
+  return parts.join('、');
+}
+
 /** 取某一份答题卡中带有识别/评分结果的那个文件。 */
 function groupResultFile(group) {
   if (!group) return null;
@@ -8262,10 +8709,24 @@ function groupOmrResult(group) {
  */
 function combinedResults(group) {
   if (!group) return [];
-  const subj = mergedResults(groupResult(group), group).map((r) =>
-    Object.assign({}, r, { _category: r.category === 'objective' ? 'objective' : 'subjective' }));
+  const res = groupResult(group);
+  const subj = mergedResults(res, group)
+    .filter((r) => !isManualQid(r.qid))
+    .map((r) => Object.assign({}, r, { _category: r.category === 'objective' ? 'objective' : 'subjective' }));
   const obj = mergedResults(groupOmrResult(group), group).map((r) =>
     Object.assign({}, r, { _category: 'objective' }));
+  // 整份卷没跑过 AI 判分（只有机读卡）时不补行：那是「未判分」卷，另有专门口径。
+  if (!res) return obj.concat(subj);
+  // 人工判 / 未判的题按题目配置补行，并插回题目顺序里（AI 行之间的相对顺序不动）。
+  synthesizedRows(group, res).forEach((row) => {
+    const idx = questionIndexOfQid(row.qid);
+    let pos = 0;
+    subj.forEach((r, i) => {
+      const ci = questionIndexOfQid(r.qid);
+      if (ci >= 0 && ci < idx) pos = i + 1;
+    });
+    subj.splice(pos, 0, row);
+  });
   return obj.concat(subj);
 }
 
@@ -10303,7 +10764,7 @@ async function runQidDetect() {
           const res = await fetch('/api/qid-detect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ channel: state.channel, imageDataUrl, subMode: qidDetectState.subMode || 'split' })
+            body: JSON.stringify({ channel: state.channel, imageDataUrl, subMode: qidDetectState.subMode || 'split', ignoreRedInk: !!state.image.ignoreRedInk })
           });
           return await res.json();
         });
@@ -10764,6 +11225,11 @@ function mergedResults(fileOrResult, groupOrId) {
       score: c.score !== undefined && c.score !== null ? Number(c.score) : r.score,
       status: c.status || r.status,
       reason: c.note || r.reason,
+      // 人工校正过就算处理完了，导出不再重复标「未作答 / 未识别」；改分本身另有「人工校正」列可见
+      zeroReason: '',
+      // 老师已经亲自给过分，「有提示 / 图形题待复核」徽标与统计里的提示数一律清掉，
+      // 否则人工改完统计里仍亮着待处理，提示数永远降不下来（AI 原分仍保留，可还原）。
+      needsAttention: false,
       reviewReasons: c.note ? [c.note] : r.reviewReasons
     });
     return out;
@@ -10807,8 +11273,8 @@ function displayNameOfGroup(g) {
 function statusText(s, isObjective) {
   // review 不再产生（复核机制已移除），保留文案用于展示历史归档数据
   const map = isObjective
-    ? { correct: '正确', wrong: '错误', review: '待复核（历史数据）', manual: '人工校正' }
-    : { correct: '得分', wrong: '未得分', review: '待复核（历史数据）', manual: '人工校正' };
+    ? { correct: '正确', wrong: '错误', review: '待复核（历史数据）', manual: '人工校正', pending: '待人工给分', ungraded: '未判' }
+    : { correct: '得分', wrong: '未得分', review: '待复核（历史数据）', manual: '人工校正', pending: '待人工给分', ungraded: '未判' };
   return map[s] || s;
 }
 function statusClass(s) {
@@ -10953,6 +11419,7 @@ function renderScores() {
   const sel = $('#scoreSheetSelect');
   const ready = doneGroups();
   const visible = visibleScoreGroups(ready, false);
+  renderQmarkEntry(); // 阅卷态一变，入口按钮的待给分份数就得跟着刷新
 
   // 重建下拉选项：每一份答题卡一项（多页的会标出页数）
   sel.innerHTML = '';
@@ -11039,14 +11506,23 @@ function renderScores() {
     if (rpages.length > 1) qidTd.appendChild(el('span', 'badge page', `第 ${rpages.join('、')} 页`));
     if (r.merged) qidTd.appendChild(el('span', 'badge cont', '跨页合并'));
     tr.appendChild(qidTd);
-    tr.appendChild(el('td', null, TYPE_LABEL[r.type] || r.type));
+    tr.appendChild(el('td', null, r.ungraded ? '未判' : (TYPE_LABEL[r.type] || r.type)));
     const ansTd = el('td', 'ans');
-    ansTd.textContent = String(r.studentAnswer || '').trim() || '（未作答）';
+    ansTd.textContent = (r.manual || r.ungraded) ? '—' : (String(r.studentAnswer || '').trim() || '（未作答）');
     if (r.edited) { const t = el('span', 'badge demo', ' 已校正'); t.style.marginLeft = '6px'; ansTd.appendChild(t); }
     tr.appendChild(ansTd);
     tr.appendChild(el('td', 'std', String(r.standard || '').trim() || '—'));
     const scoreTd = el('td');
-    scoreTd.textContent = `${r.score}/${r.points}`;
+    if (r.pending) {
+      scoreTd.textContent = '—/' + r.points;
+      const b = el('span', 'badge pending', '待给分');
+      b.style.marginLeft = '4px';
+      scoreTd.appendChild(b);
+    } else if (r.ungraded) {
+      scoreTd.textContent = '—/' + r.points;
+    } else {
+      scoreTd.textContent = `${r.score}/${r.points}`;
+    }
     tr.appendChild(scoreTd);
 
     // 评分明细：按维度得分 / 扣分说明
@@ -11076,16 +11552,23 @@ function renderScores() {
     // 状态列已移除：历史类主观题不存在简单的“正确/错误”二分
     tr.appendChild(el('td', null, r.confidence === null || r.confidence === undefined ? '—' : Number(r.confidence).toFixed(2)));
     const opTd = el('td');
-    const btn = el('button', 'btn btn-ghost btn-sm nowrap', state.editingQid === r.qid ? '收起' : '改分');
-    btn.addEventListener('click', () => {
-      state.editingQid = state.editingQid === r.qid ? null : r.qid;
-      renderScores();
-    });
-    opTd.appendChild(btn);
+    if (r.manual) {
+      // 人工判分的题没有 AI 分可改，直接把人送进给分窗口（带裁图）。
+      const go = el('button', 'btn btn-ghost btn-sm nowrap', r.pending ? '去给分' : '改给分');
+      go.addEventListener('click', () => openQmark(r.qid, group.id));
+      opTd.appendChild(go);
+    } else {
+      const btn = el('button', 'btn btn-ghost btn-sm nowrap', state.editingQid === r.qid ? '收起' : '改分');
+      btn.addEventListener('click', () => {
+        state.editingQid = state.editingQid === r.qid ? null : r.qid;
+        renderScores();
+      });
+      opTd.appendChild(btn);
+    }
     tr.appendChild(opTd);
     body.appendChild(tr);
 
-    if (state.editingQid === r.qid) {
+    if (!r.manual && state.editingQid === r.qid) {
       const editTr = el('tr', 'edit-row');
       const td = el('td');
       td.colSpan = 8;
@@ -11194,6 +11677,563 @@ function renderScores() {
   });
 }
 
+/* ------------------------- 人工判分（与 AI 阅卷互斥） -------------------------
+ * 判分方式 = 「人工判分」的题目走互斥路线：整题不进识别与判分载荷，模型看不到，
+ * 也就没有 AI 分数可对照、可还原；老师在「人工阅卷」窗口逐份给分。
+ * 其余判分方式（含 AI 智能判分）走并行路线：AI 先给分，老师在评分结果里「改分」。
+ * 两边共用 corrections 的同一个键：同一份卷的同一道题只存一个老师给的分，互不打架。 */
+
+function isManualType(q) { return !!q && normalizeQuestionType(q.type) === 'manual'; }
+
+/** 人工判的题目（按题目配置顺序）。 */
+function manualQuestions() {
+  return (state.grading.questions || []).filter(isManualType);
+}
+
+/** 发给模型的题目清单：人工判的题整题剔除，识别与判分都不给。 */
+function aiQuestions() {
+  return (state.grading.questions || []).filter((q) => q && !isManualType(q));
+}
+
+/** 题号是否属于当前设为人工判分的题目（用于把历史遗留的 AI 结果从视图里挡掉）。 */
+function isManualQid(qid) {
+  const k = String(qid);
+  return (state.grading.questions || []).some((q) => q && String(q.id) === k && isManualType(q));
+}
+
+/** 这份卷上这道题的老师给分（没给过返回 null）——人工给分与「改分」共用同一份存储。 */
+function manualScoreOf(group, qid) {
+  const corr = state.corrections[corrKeyOf(group)] || {};
+  const k = String(qid);
+  return Object.prototype.hasOwnProperty.call(corr, k) ? corr[k] : null;
+}
+
+function questionIndexOfQid(qid) {
+  const k = String(qid);
+  return (state.grading.questions || []).findIndex((q) => q && String(q.id) === k);
+}
+
+/**
+ * 补出 AI 结果里没有的题：人工判的题按题目配置生成一行，得分取老师给分，
+ * 没给分记 pending（按 0 分计入总分）；AI 判的题若这份卷没有它的结果（当初被跳过），
+ * 记 ungraded 提示需要重新阅卷。每份卷都补齐同一套题目，逐题统计才不会丢题。
+ */
+function synthesizedRows(group, res) {
+  const out = [];
+  const have = new Set(((res && res.results) || []).map((r) => String(r.qid)));
+  (state.grading.questions || []).forEach((q) => {
+    if (!q || !q.id) return;
+    const key = String(q.id);
+    const manual = isManualType(q);
+    if (!manual && have.has(key)) return;
+    const saved = manualScoreOf(group, key);
+    const row = {
+      qid: q.id,
+      points: Number(q.points) || 0,
+      score: saved ? (Number(saved.score) || 0) : 0,
+      status: saved ? (saved.status || (manual ? 'manual' : 'correct')) : (manual ? 'pending' : 'ungraded'),
+      type: normalizeQuestionType(q.type),
+      standard: q.standard || '',
+      studentAnswer: '',
+      reason: saved ? (saved.note || '') : '',
+      breakdown: [],
+      deduction: null,
+      confidence: null,
+      infoNotes: [],
+      reviewReasons: [],
+      needsAttention: false,
+      zeroReason: '',
+      pages: [],
+      edited: !!saved && !manual,
+      _category: 'subjective'
+    };
+    if (manual) { row.manual = true; row.pending = !saved; }
+    else { row.ungraded = true; }
+    out.push(row);
+  });
+  return out;
+}
+
+/* ------------------------- 人工阅卷（逐份给分） ------------------------- */
+
+function qmarkGroups() { return doneGroups(); }
+
+/** 窗口里的题目条：只列人工判的题。 */
+function qmarkQuestions() {
+  return manualQuestions().map((q) => ({ qid: q.id, points: Number(q.points) || 0 }));
+}
+
+function qmarkRowOf(group, qid) {
+  return combinedResults(group).find((r) => r.manual && String(r.qid) === String(qid)) || null;
+}
+
+/** 这道题已人工给过分的份数。 */
+function qmarkSavedCount(qid) {
+  return qmarkGroups().filter((g) => !!manualScoreOf(g, qid)).length;
+}
+
+/** 全部人工题加起来还有多少份没给分。 */
+function qmarkPendingCount() {
+  const qs = manualQuestions();
+  let n = 0;
+  qmarkGroups().forEach((g) => {
+    qs.forEach((q) => { if (!manualScoreOf(g, q.id)) n++; });
+  });
+  return n;
+}
+
+/** 只输分时自动联动状态：满分记得分、零分记未得分、其余记人工校正。 */
+function qmarkStatusFor(score, points) {
+  if (points > 0 && score >= points) return 'correct';
+  if (score <= 0) return 'wrong';
+  return 'manual';
+}
+
+function qmarkSave(group, qid, score, status, note) {
+  const corr = correctionsFor(group);
+  corr[String(qid)] = { answer: '', score: score, status: status, note: note || '' };
+  saveSettings();
+  renderScores();
+  renderStats();
+}
+
+/** 「人工阅卷」入口按钮：没有人工判的题就不显示，有则带待给分份数。 */
+function renderQmarkEntry() {
+  const b = $('#btnQmarkOpen');
+  if (!b) return;
+  const qs = manualQuestions();
+  if (!qs.length) { b.hidden = true; return; }
+  const pending = qmarkPendingCount();
+  b.hidden = false;
+  b.textContent = '人工阅卷 · ' + qs.length + ' 题' + (pending ? ' · 待给分 ' + pending + ' 份' : ' · 已给完');
+}
+
+/** 该题在这份卷上的作答裁图；没圈答题区时返回空数组，由调用方退回整页。page 是首块答题区所在页。 */
+async function qmarkCrops(group, qid) {
+  const core = annoCore();
+  if (!core || !core.cropFromCanvas) return { crops: [], degraded: ['标注模块未就绪'], page: 0 };
+  const all = regionsForGroup(group);
+  const list = (core.questionRegions ? core.questionRegions(all) : all.filter((r) => String(r.qid) !== IDENTITY_QID))
+    .filter((r) => String(r.qid) === String(qid));
+  const maxDim = Math.max(400, Number(state.image.regionMaxDim) || 1600);
+  const quality = Math.min(1, Math.max(0.5, Number(state.image.quality) || 0.85));
+  const crops = [];
+  const degraded = [];
+  const firstPage = list.length ? Math.max(1, Math.round(Number(list[0].page) || 1)) : 0;
+  for (const r of list) {
+    const page = Math.max(1, Math.round(Number(r.page) || 1));
+    const file = group.files[page - 1];
+    if (!file) { degraded.push('第 ' + page + ' 页不存在'); continue; }
+    const src = await cropSourceCanvas(file);
+    if (!src || !src.canvas) { degraded.push((src && src.reason) || '无法读取原始图片'); continue; }
+    const out = core.cropFromCanvas(src.canvas, r, { maxDim: maxDim, quality: Math.max(quality, 0.9), pad: 8 });
+    if (out && out.dataUrl) crops.push({ dataUrl: out.dataUrl, page: page });
+  }
+  return { crops: crops, degraded: degraded, page: firstPage };
+}
+
+/** 整页兜底图：优先用已有预览，其次用原始文件现裁一张。 */
+async function qmarkPageDataUrl(file) {
+  if (!file) return '';
+  if (file.dataUrl) return file.dataUrl;
+  const src = await cropSourceCanvas(file);
+  if (src && src.canvas) {
+    try { return src.canvas.toDataURL('image/jpeg', 0.85); } catch (e) { return ''; }
+  }
+  return '';
+}
+
+/** 把窗口状态清回初始值（打开与关闭都走这里，免得漏字段）。 */
+function qmarkReset() {
+  state.qmark = { open: false, qid: '', idx: 0, zoom: 1, tx: 0, ty: 0, token: 0, save: null,
+    panel: '', jump: 'pending', quick: false, buf: '', digit: null, back: null };
+}
+
+function qmarkTaskId() { return String((state.currentTask && state.currentTask.id) || ''); }
+
+/** 记下看到哪一份了（内存里记，落盘由保存 / 关窗触发）。 */
+function rememberQmark(group) {
+  state.qmarkResume = group ? { task: qmarkTaskId(), key: corrKeyOf(group) } : null;
+}
+
+/** 重开窗口该落哪一份：先回上次那份，那份没了就给第一份未给分的，都没有则第一份。 */
+function qmarkStartIdx(groups, qid) {
+  const r = state.qmarkResume;
+  if (r && r.key && r.task === qmarkTaskId()) {
+    const at = groups.findIndex((g) => corrKeyOf(g) === r.key);
+    if (at >= 0) return at;
+  }
+  const pend = groups.findIndex((g) => !manualScoreOf(g, qid));
+  return pend >= 0 ? pend : 0;
+}
+
+/** 打开人工阅卷窗口；groupId 用于从评分结果「去给分」直接跳到那一份。 */
+function openQmark(qid, groupId) {
+  const groups = qmarkGroups();
+  if (!groups.length) { toast('还没有阅卷结果，请先点「开始阅卷」', 'warn'); return; }
+  const qs = manualQuestions();
+  if (!qs.length) { toast('没有把判分方式设为「人工判分」的题目', 'warn'); return; }
+  const pick = qs.find((q) => String(q.id) === String(qid)) || qs[0];
+  const at = groupId ? groups.findIndex((g) => g.id === groupId) : -1;
+  qmarkReset();
+  const st = state.qmark;
+  st.open = true;
+  st.qid = String(pick.id);
+  st.idx = at >= 0 ? at : qmarkStartIdx(groups, st.qid);
+  const m = $('#qmarkModal'); if (m) m.hidden = false;
+  renderQmark();
+}
+
+function closeQmark() {
+  const need = qmarkGroups().length * manualQuestions().length;
+  const pending = qmarkPendingCount();
+  qmarkReset();
+  const m = $('#qmarkModal'); if (m) m.hidden = true;
+  saveSettings();   // 把断点续评的落点留住，下次开窗接得上
+  renderScores();
+  renderStats();
+  if (!need) return;
+  if (pending) toast('人工判分还有 ' + pending + ' 份待给分（暂按 0 分计入总分），点「人工阅卷」继续', 'warn', 6000);
+  else toast('人工判分的题目已全部给分，分数已并入总分与统计', 'ok');
+}
+
+function renderQmark() {
+  const st = state.qmark;
+  const host = $('#qmarkBody');
+  const chips = $('#qmarkQids');
+  if (!host || !st.open) return;
+  const groups = qmarkGroups();
+  const qs = qmarkQuestions();
+  host.innerHTML = '';
+  if (chips) chips.innerHTML = '';
+  if (!groups.length || !qs.length) { host.appendChild(el('div', 'empty', '没有可人工阅卷的答卷')); return; }
+  if (!qs.some((q) => String(q.qid) === st.qid)) st.qid = String(qs[0].qid);
+  if (st.idx > groups.length - 1) st.idx = groups.length - 1;
+  if (st.idx < 0) st.idx = 0;
+  const group = groups[st.idx];
+  const row = qmarkRowOf(group, st.qid);
+  const cur = qs.find((q) => String(q.qid) === st.qid);
+  const points = row ? (Number(row.points) || 0) : (cur ? cur.points : 0);
+  const qCfg = (state.grading.questions || []).find((q) => q && String(q.id) === st.qid) || null;
+  st.buf = '';
+  st.digit = null;
+  st.back = null;
+  rememberQmark(group);
+
+  // 顶部题目条：每题带满分与已改份数
+  if (chips) {
+    qs.forEach((q) => {
+      const b = el('button', 'cal-page-tab' + (String(q.qid) === st.qid ? ' active' : ''),
+        q.qid + ' 题 · ' + q.points + ' 分 · ' + qmarkSavedCount(q.qid) + '/' + groups.length);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        // 换题时缩放重置（各题裁图尺寸差得多），份号落到这道题还没给分的那一份
+        st.qid = String(q.qid); st.idx = qmarkStartIdx(groups, st.qid);
+        st.zoom = 1; st.tx = 0; st.ty = 0; st.panel = '';
+        renderQmark();
+      });
+      chips.appendChild(b);
+    });
+  }
+
+  const cols = el('div', 'cal-blind2');
+
+  // 左：作答裁图（缩放 / 拖拽平移）+ 回评 + 看答案
+  const left = el('div', 'cal-stage-col');
+  // 切份只复位平移、保留放大倍率：上一份放大到 2.0 看清了，下一份不必再放一次。
+  const go = (i) => {
+    if (i < 0 || i > groups.length - 1) return;
+    st.idx = i; st.tx = 0; st.ty = 0;
+    renderQmark();
+  };
+  const nav = el('div', 'cal-stage-nav');
+  const prev = el('button', 'btn btn-ghost btn-sm', '上一份'); prev.type = 'button'; prev.disabled = st.idx <= 0;
+  prev.addEventListener('click', () => go(st.idx - 1));
+  const next = el('button', 'btn btn-ghost btn-sm', '下一份'); next.type = 'button'; next.disabled = st.idx >= groups.length - 1;
+  next.addEventListener('click', () => go(st.idx + 1));
+  nav.append(prev, next);
+  nav.appendChild(el('span', 'cal-stage-who',
+    '第 ' + (st.idx + 1) + '/' + groups.length + ' 份 · ' + (displayNameOfGroup(group) || group.name)));
+
+  // 两颗浮层开关：回评（跳任一份改分）与看答案（标准答案 / 细则）。同时只开一个，省地方也好认。
+  const savedN = qmarkSavedCount(st.qid);
+  const bJump = el('button', 'btn btn-ghost btn-sm', '回评 ' + (st.panel === 'jump' ? '▴' : '▾'));
+  bJump.type = 'button';
+  bJump.title = '按分数回看已给分的份，或跳到还没给分的';
+  bJump.setAttribute('aria-expanded', st.panel === 'jump' ? 'true' : 'false');
+  bJump.addEventListener('click', () => { st.panel = st.panel === 'jump' ? '' : 'jump'; renderQmark(); });
+  const bAns = el('button', 'btn btn-ghost btn-sm', '看答案 ' + (st.panel === 'ans' ? '▴' : '▾'));
+  bAns.type = 'button';
+  bAns.title = '边阅边核对标准答案与评分细则，不用关窗回题目里看';
+  bAns.setAttribute('aria-expanded', st.panel === 'ans' ? 'true' : 'false');
+  bAns.addEventListener('click', () => { st.panel = st.panel === 'ans' ? '' : 'ans'; renderQmark(); });
+  nav.append(bJump, bAns);
+  left.appendChild(nav);
+
+  if (st.panel === 'jump') {
+    const box = el('div', 'qmark-jump');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', '回评：跳到任意一份');
+    const fl = el('div', 'qmark-jump-filters');
+    [['pending', '待给分 ' + (groups.length - savedN)], ['done', '已给分 ' + savedN], ['all', '全部 ' + groups.length]].forEach((f) => {
+      const b = el('button', 'cal-page-tab' + (st.jump === f[0] ? ' active' : ''), f[1]);
+      b.type = 'button';
+      b.addEventListener('click', () => { st.jump = f[0]; renderQmark(); });
+      fl.appendChild(b);
+    });
+    box.appendChild(fl);
+    let items = groups.map((g, i) => ({ g, i, s: manualScoreOf(g, st.qid) }))
+      .filter((x) => (st.jump === 'pending' ? !x.s : (st.jump === 'done' ? !!x.s : true)));
+    // 「全部」把没给的排前面：回评时先看见活，再看见做过的
+    if (st.jump === 'all') items = items.filter((x) => !x.s).concat(items.filter((x) => x.s));
+    const list = el('div', 'qmark-jump-list');
+    list.setAttribute('aria-live', 'polite');
+    if (!items.length) list.appendChild(el('div', 'empty', st.jump === 'pending' ? '这道题已经全部给完分' : '还没有给过分的份'));
+    items.forEach((x) => {
+      const b = el('button', 'qmark-jump-item' + (x.i === st.idx ? ' active' : '') + (x.s ? '' : ' pending'),
+        displayNameOfGroup(x.g) || x.g.name);
+      b.type = 'button';
+      b.appendChild(el('span', 'n', x.s ? (Number(x.s.score) || 0) + ' 分' : '待给分'));
+      b.addEventListener('click', () => { st.panel = ''; go(x.i); });
+      list.appendChild(b);
+    });
+    box.appendChild(list);
+    left.appendChild(box);
+  }
+
+  const stage = el('div', 'cal-stage');
+  const applyT = () => {
+    const node = stage.querySelector('.qmark-crops') || stage.querySelector('.cal-stage-img');
+    if (node) node.style.transform = 'translate(' + st.tx + 'px,' + st.ty + 'px) scale(' + st.zoom + ')';
+  };
+  const zoomCtl = el('div', 'cal-zoom-ctl');
+  const mkBtn = (label, fn) => { const b = el('button', 'btn btn-ghost btn-sm', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
+  zoomCtl.append(
+    mkBtn('－', () => { st.zoom = Math.max(0.5, st.zoom / 1.2); applyT(); }),
+    mkBtn('＋', () => { st.zoom = Math.min(8, st.zoom * 1.2); applyT(); }),
+    mkBtn('实际', () => { st.zoom = 1; st.tx = 0; st.ty = 0; applyT(); })
+  );
+  zoomCtl.appendChild(el('span', 'muted', 'Ctrl+滚轮缩放 · 按住拖拽平移'));
+  left.appendChild(zoomCtl);
+  stage.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    st.zoom = Math.max(0.5, Math.min(8, st.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    applyT();
+  }, { passive: false });
+  let drag = null;
+  stage.addEventListener('pointerdown', (e) => {
+    drag = { x: e.clientX, y: e.clientY, tx: st.tx, ty: st.ty };
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    stage.classList.add('grabbing');
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    st.tx = drag.tx + (e.clientX - drag.x); st.ty = drag.ty + (e.clientY - drag.y);
+    applyT();
+  });
+  const endDrag = (e) => {
+    if (!drag) return;
+    drag = null;
+    try { stage.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    stage.classList.remove('grabbing');
+  };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+  stage.appendChild(el('div', 'empty', '正在裁出该题作答…'));
+  const stageWrap = el('div', 'qmark-stage-wrap');
+  stageWrap.appendChild(stage);
+  // 「看答案」浮层：贴在作答图右上角，不挤裁图区，也不用来回关窗对答案。
+  if (st.panel === 'ans') {
+    const card = el('div', 'qmark-ans');
+    card.setAttribute('role', 'note');
+    card.appendChild(el('div', 'qmark-ans-head', '第 ' + st.qid + ' 题 · 满分 ' + points + ' 分'));
+    const body = el('div', 'qmark-ans-body');
+    body.appendChild(el('div', 'qmark-ans-sec', '标准答案'));
+    body.appendChild(el('div', 'qmark-ans-text', String((qCfg && qCfg.standard) || '').trim() || '本题没填标准答案'));
+    body.appendChild(el('div', 'qmark-ans-sec', '评分细则'));
+    body.appendChild(el('div', 'qmark-ans-text', rubricTextOf(qCfg).trim() || '本题没填评分细则'));
+    card.appendChild(body);
+    stageWrap.appendChild(card);
+  }
+  left.appendChild(stageWrap);
+  const noteEl = el('div', 'qmark-crop-tag');
+  left.appendChild(noteEl);
+  cols.appendChild(left);
+
+  // 右：给分面板（当前份）。人工判的题不进模型，所以这里没有 AI 初判，也没有「还原」。
+  const right = el('div', 'cal-score-col');
+  right.appendChild(el('h4', null, '第 ' + st.qid + ' 题 · 满分 ' + points + ' 分'));
+  right.appendChild(el('div', 'cal-filled', '已给分 ' + qmarkSavedCount(st.qid) + ' / ' + groups.length + ' 份'));
+  if (!row) {
+    right.appendChild(el('div', 'empty', '这份答卷里没有这道题，换一份或回题目里确认'));
+  } else {
+    const saved = !row.pending;
+    const tag = el('div', 'qmark-state' + (saved ? '' : ' pending'),
+      saved ? '已给分 ' + row.score + ' 分' + (row.reason ? '　' + row.reason : '') : '这份还没给分，暂按 0 分计入');
+    right.appendChild(tag);
+
+    const form = el('div', 'cal-score-form');
+    const sLine = el('div', 'cal-score-row');
+    sLine.appendChild(el('span', 'cal-score-qid', '给分（0 ~ ' + points + '）'));
+    const inp = el('input');
+    inp.type = 'number'; inp.step = '0.5'; inp.min = '0'; inp.max = String(points);
+    inp.placeholder = '点下面的分数，或手输';
+    inp.value = saved ? String(row.score) : '';
+    sLine.appendChild(inp);
+    form.appendChild(sLine);
+
+    const save = (advance, forced) => {
+      const raw = forced === undefined ? inp.value.trim() : String(forced);
+      // 空着不算给分：漏给和给 0 分是两件事，必须让老师明确点一下。
+      if (raw === '') { toast('请先给一个分数，0 分也请点「0」', 'warn'); try { inp.focus(); } catch (e) { /* noop */ } return; }
+      const score = Math.max(0, Math.min(points, Number(raw) || 0));
+      // 状态跟着分数走：满分记得分、零分记未得分、其余记人工给分，不让老师再选一次。
+      const moved = advance && st.idx < groups.length - 1;
+      if (moved) { st.idx++; st.tx = 0; st.ty = 0; }
+      st.buf = '';
+      rememberQmark(groups[st.idx]);   // 续评落点先跟着走，qmarkSave 里的 saveSettings 把它存下来
+      qmarkSave(group, st.qid, score, qmarkStatusFor(score, points), note.value);
+      renderQmark();
+    };
+
+    // 常见分值一键点选：0 ~ 15；题分低于 15 只到满分，高于 15 另给一颗「满分」，其余手输。
+    const grid = el('div', 'qmark-score-grid');
+    const btnOf = new Map();
+    const highlight = (v) => btnOf.forEach((b, k) => b.classList.toggle('on', k === v));
+    const addScoreBtn = (v, label) => {
+      const b = el('button', 'qmark-score-btn', label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        inp.value = String(v); highlight(v); st.buf = '';
+        if (st.quick) save(true);   // 「点分数就提交」开着：这一步直接把分记上并翻下一份
+      });
+      btnOf.set(v, b);
+      grid.appendChild(b);
+    };
+    for (let v = 0; v <= Math.min(points, 15); v++) addScoreBtn(v, String(v));
+    if (points > 15) addScoreBtn(points, '满分');
+    highlight(saved ? Number(row.score) : NaN);
+    form.appendChild(grid);
+    inp.addEventListener('input', () => { st.buf = ''; highlight(Number(inp.value)); });
+
+    // 数字键直接给分：按几位由满分位数决定，够了位就提交，没够就等回车。
+    const maxDigits = String(Math.max(1, Math.floor(points))).length;
+    st.digit = (d) => {
+      if (st.buf && Number(st.buf + d) > points) { const v0 = Number(st.buf); st.buf = ''; save(true, v0); return; }
+      st.buf = (st.buf + d).slice(0, maxDigits);
+      const v = Number(st.buf);
+      inp.value = String(Math.min(points, v));
+      highlight(v);
+      if (st.buf.length >= maxDigits || v >= points) save(true, v);
+    };
+    st.back = () => {
+      st.buf = st.buf.slice(0, -1);
+      inp.value = st.buf;
+      highlight(st.buf === '' ? NaN : Number(st.buf));
+    };
+
+    const quick = el('label', 'mini-check');
+    const qc = document.createElement('input');
+    qc.type = 'checkbox'; qc.checked = !!st.quick;
+    qc.addEventListener('change', () => { st.quick = qc.checked; });
+    quick.appendChild(qc);
+    quick.appendChild(document.createTextNode('点分数就提交并跳下一份'));
+    quick.title = '开着时点一下分值就记分并翻下一份；要先写备注就关掉它（只在这次阅卷窗口内有效）';
+    form.appendChild(quick);
+
+    const nField = el('div', 'field');
+    nField.appendChild(el('span', null, '备注（可留空）'));
+    const note = document.createElement('input');
+    note.type = 'text';
+    note.value = saved ? String(row.reason || '') : '';
+    note.placeholder = '例如：步骤分按最终笔迹给';
+    nField.appendChild(note);
+    form.appendChild(nField);
+    right.appendChild(form);
+
+    st.save = () => save(true);
+
+    const foot = el('div', 'cal-foot');
+    const bSave = el('button', 'btn btn-next btn-sm', st.idx >= groups.length - 1 ? '保存' : '保存并下一份');
+    bSave.type = 'button';
+    bSave.addEventListener('click', () => save(true));
+    foot.appendChild(bSave);
+    right.appendChild(foot);
+  }
+  cols.appendChild(right);
+  host.appendChild(cols);
+
+  // 裁图异步加载：用 token 丢弃过期结果，避免切题 / 切份后串图
+  const token = ++st.token;
+  const notes = [];
+  qmarkCrops(group, st.qid).then(async (res) => {
+    if (token !== st.token || !st.open) return;
+    stage.innerHTML = '';
+    if (res.crops.length) {
+      const wrap = el('div', 'qmark-crops' + (res.crops.length > 1 ? ' multi' : ''));
+      res.crops.forEach((c, i) => {
+        const img = el('img'); img.src = c.dataUrl; img.alt = ''; img.draggable = false;
+        wrap.appendChild(img);
+        if (res.crops.length > 1) wrap.appendChild(el('div', 'qmark-crop-tag', '第 ' + (i + 1) + ' 块，共 ' + res.crops.length + ' 块'));
+      });
+      stage.appendChild(wrap);
+      applyT();
+    } else {
+      const pages = Array.isArray(row && row.pages) ? row.pages : [];
+      const page = res.page || (pages.length ? Math.max(1, Math.round(Number(pages[0]) || 1)) : 1);
+      const file = group.files[page - 1] || group.files[0] || null;
+      const url = await qmarkPageDataUrl(file);
+      if (token !== st.token || !st.open) return;
+      stage.innerHTML = '';
+      if (url) {
+        const img = el('img', 'cal-stage-img'); img.src = url; img.alt = ''; img.draggable = false;
+        stage.appendChild(img);
+        notes.push('未圈定该题答题区，显示整页');
+        applyT();
+      } else {
+        stage.appendChild(el('div', 'empty', '这份答卷的原图已不在内存，无法显示作答'));
+      }
+    }
+    if (res.degraded.length) notes.push(res.degraded.join('；'));
+    noteEl.textContent = notes.join('；');
+  }).catch(() => {
+    if (token !== st.token || !st.open) return;
+    stage.innerHTML = '';
+    stage.appendChild(el('div', 'empty', '裁图失败，可点「上一份 / 下一份」重试'));
+  });
+
+  const focusInput = right.querySelector('input[type=number]');
+  if (focusInput) { try { focusInput.focus(); focusInput.select(); } catch (e) { /* noop */ } }
+}
+
+function bindQmarkKeys() {
+  const m = $('#qmarkModal');
+  if (!m) return;
+  m.addEventListener('keydown', (e) => {
+    const st = state.qmark;
+    if (!st.open) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      // Esc 一层层收：先收答案浮层 / 回评面板，再关窗
+      if (st.panel) { st.panel = ''; renderQmark(); return; }
+      closeQmark();
+      return;
+    }
+    const t = e.target || {};
+    const typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT';
+    // 数字键直接给分：焦点不在输入框里也能敲，回车提交
+    if (/^[0-9]$/.test(e.key) && !typing && st.digit) { e.preventDefault(); st.digit(e.key); return; }
+    if (e.key === 'Backspace' && !typing && st.buf && st.back) { e.preventDefault(); st.back(); return; }
+    if (e.key === 'Enter') {
+      // 分数按钮与输入框上回车 = 保存并下一份；其余按钮（关闭 / 上下份 / 浮层开关）照常响应自己。
+      if (t && t.tagName === 'BUTTON' && !t.classList.contains('qmark-score-btn')) return;
+      e.preventDefault();
+      if (st.save) st.save();
+    }
+  });
+}
+
 /* ------------------------- 统计 ------------------------- */
 
 /* S5：逐题表排序模式（运行时，不持久化）：'rate' 按得分率，'loss' 按失分人数占比。 */
@@ -11208,6 +12248,8 @@ function groupFullScore(g) { return scoreSummary(combinedResults(g)).total.full;
  *  - absent：满分 ≤ 0（缺考/空白卷），只计数不进统计；
  *  - abnormal：满分 > 0 但成绩算出 NaN（异常卷），只计数不进统计。
  * 只用于统计展示，绝不改动判分与成绩。
+ * 第四堆 failed 是判分失败、整卷没有结果的卡（A3）：它们进不了 doneGroups，
+ * 不算进来就会「均分虚高 + 失败计数恒 0」，老师从数据上看不出有人没判上。
  */
 function statsCohort() {
   const all = doneGroups();
@@ -11218,7 +12260,7 @@ function statsCohort() {
     else if (!Number.isFinite(s.total.score)) abnormal.push(g);
     else active.push(g);
   });
-  return { all, active, absent, abnormal };
+  return { all, active, absent, abnormal, failed: failedGroups() };
 }
 
 /** S4：班级 × 汇总指标对比表；数据源 combinedResults + scoreSummary 按 className 分组。 */
@@ -11309,6 +12351,44 @@ function bindStatsSettings() {
   bind('cfgMinQuestions', 'minQuestions', null, false);
 }
 
+/**
+ * 逐题得分率聚合（S5 的数据层，抽出来是为了能脱开 DOM 单测）。
+ *
+ * 每份卷的结果先按题号建索引再查，绝不按数组下标对齐：单份重阅、漏识别补题、跨批合并
+ * 都可能让两份卷的 results 顺序或条数不同，按下标取就会把 A 卷第 3 题的分数记到 B 卷
+ * 第 4 题上，逐题得分率直接误导讲评取舍（v1.7.7 审计 A4）。
+ * @param {Array} groups 参与统计的答题卡
+ * @param {Function} resultsOf group → 判分结果数组
+ * @returns {Array<{q,rate,hinted,lossRatio,disc,n}>} 以第一份卷的题序为骨架
+ */
+function perQuestionStats(groups, resultsOf) {
+  const first = resultsOf(groups[0]) || [];
+  const byQid = groups.map((g) => {
+    const m = new Map();
+    (resultsOf(g) || []).forEach((r) => {
+      if (r && r.qid !== undefined && r.qid !== null) m.set(String(r.qid), r);
+    });
+    return m;
+  });
+  return first.map((q) => {
+    let got = 0, full = 0, hinted = 0, lowN = 0, n = 0;
+    const key = String(q.qid);
+    byQid.forEach((m) => {
+      const rr = m.get(key);
+      if (!rr) return;
+      n++;
+      const rscore = Number(rr.score) || 0, rpoints = Number(rr.points) || 0;
+      got += rscore; full += rpoints;
+      if (rpoints > 0 && rscore / rpoints < 0.4) lowN++;
+      if (rr.needsAttention) hinted++;
+    });
+    const rate = full ? got / full : 0;
+    const lossRatio = n ? lowN / n : 0;
+    // 全班全对或全错的题没有区分价值，渲染时灰显
+    return { q, rate, hinted, lossRatio, disc: (rate >= 0.999 || rate <= 0.001), n };
+  });
+}
+
 function renderStats() {
   const box = $('#statsBody');
   box.innerHTML = '';
@@ -11319,12 +12399,17 @@ function renderStats() {
   const cohort = statsCohort();
   const active = cohort.active;
 
-  // S2：顶部单独一行缺考/异常提示（学情只提示，不设门禁、不影响成绩）
+  // S2：顶部单独一行缺考/异常/未判分提示（学情只提示，不设门禁、不影响成绩）
   const metaRow = el('div', 'stats-cohort-note');
-  metaRow.textContent = `实考 ${active.length} 人 · 缺考 ${cohort.absent.length} 人 · 异常 ${cohort.abnormal.length} 卷`
-    + ((cohort.absent.length + cohort.abnormal.length) ? '（缺考/异常卷不计入下方均分、最高最低、及格率、优秀率与分布）' : '');
+  metaRow.textContent = `实考 ${active.length} 人 · 缺考 ${cohort.absent.length} 人 · 异常 ${cohort.abnormal.length} 卷 · 未判分 ${cohort.failed.length} 卷`
+    + ((cohort.absent.length + cohort.abnormal.length + cohort.failed.length)
+      ? `（均分按已判分的 ${active.length} 人计；缺考、异常与未判分卷不进下方均分、最高最低、及格率、优秀率与分布）` : '');
   box.appendChild(metaRow);
-  if (!active.length) { box.appendChild(el('div', 'empty', '全部为缺考 / 异常卷，暂无可统计的实考数据')); return; }
+  // 人工判分没给完时，明说这些卷暂时按 0 分计，避免老师把偏低的均分当成真实水平
+  const pendingN = qmarkPendingCount();
+  if (pendingN) metaRow.appendChild(el('div', 'stats-pending-note',
+    '人工判分还有 ' + pendingN + ' 份没给分，已按 0 分计入 —— 下面的均分、及格率都会偏低，给完分自动更新'));
+  if (!active.length) { box.appendChild(el('div', 'empty', '全部为缺考 / 异常 / 未判分卷，暂无可统计的实考数据')); return; }
 
   const sums = active.map((g) => scoreSummary(combinedResults(g)));
   const totals = sums.map((s) => s.total.score);
@@ -11400,23 +12485,7 @@ function renderStats() {
   sortCtl.appendChild(mkSort('loss', '按失分人数'));
   box.appendChild(sortCtl);
 
-  const first = combinedResults(active[0]);
-  const qRows = first.map((q, qi) => {
-    let got = 0, full = 0, hinted = 0, lowN = 0, n = 0;
-    active.forEach((g) => {
-      const rr = combinedResults(g)[qi];
-      if (!rr) return;
-      n++;
-      const rscore = Number(rr.score) || 0, rpoints = Number(rr.points) || 0;
-      got += rscore; full += rpoints;
-      if (rpoints > 0 && rscore / rpoints < 0.4) lowN++;
-      if (rr.needsAttention) hinted++;
-    });
-    const rate = full ? got / full : 0;
-    const lossRatio = n ? lowN / n : 0;
-    const disc = (rate >= 0.999 || rate <= 0.001); // 全班全对或全错：无区分价值
-    return { q, rate, hinted, lossRatio, disc };
-  });
+  const qRows = perQuestionStats(active, combinedResults);
   qRows.sort((a, b) => statsQSort === 'loss' ? (b.lossRatio - a.lossRatio || a.rate - b.rate) : (a.rate - b.rate));
   qRows.forEach((item) => {
     const { q, rate, hinted, lossRatio, disc } = item;
@@ -12179,6 +13248,28 @@ function openChannelSettings() {
   }
 }
 
+/**
+ * 判分请求体的 grading 段——正式批改与试判校准必须同源。
+ * 两处各写一份时，新增字段只会在一处生效：1.7.7 的 ignoreRedInk 就是这样漏进校准的，
+ * 而校准恰恰是唯一必然存在老师红笔的场景。
+ * @param {Object} [opts] questionChannels：显式指定接入规则（开跑快照用），不传则取当前设置
+ */
+function gradingSnapshot(opts) {
+  const o = opts || {};
+  return {
+    // 人工判的题整题不进载荷：识别与判分都不给模型，这是「互斥」的落点。
+    questions: aiQuestions(),
+    materials: state.grading.materials || {},
+    confidenceThreshold: state.grading.confidenceThreshold,
+    rounding: state.grading.rounding,
+    // 学段/学科同样进快照：开跑后改设置不影响本批口径（1.2.26）
+    subject: state.grading.subject || '',
+    stage: state.grading.stage || '',
+    ignoreRedInk: !!state.image.ignoreRedInk,
+    questionChannels: o.questionChannels != null ? o.questionChannels : resolveQuestionChannels().rules
+  };
+}
+
 async function runGrading(onlyGroupId) {
   if (state.runStage !== 'idle') return;
   readChannelForm();
@@ -12273,6 +13364,27 @@ async function runGrading(onlyGroupId) {
   };
   if (!plannedGroups.length) { resetRunState(); $('#btnTestModel').disabled = false; toast('请先导入可解码的答题卡图片', 'err'); return; }
   if (!state.grading.questions.length) { resetRunState(); $('#btnTestModel').disabled = false; toast('请先配置评分规则与标准答案', 'err'); return; }
+  if (!aiQuestions().length) {
+    // 所有主观题都设成了人工判分：没有任何东西要发给模型。把待判的卷直接标成已阅卷，
+    // 老师才能进「人工阅卷」逐份给分；否则会卡在没结果、窗口里一份都打不开。
+    plannedGroups.forEach((g) => (g.files || []).forEach((f) => {
+      if (!f) return;
+      f.status = 'done';
+      f.result = { results: [], category: 'subjective' };
+      f.logs = f.logs || [];
+    }));
+    state.runResume = null;
+    resetRunState();
+    $('#btnTestModel').disabled = false;
+    saveSettings();
+    renderSheetList();
+    renderScores();
+    renderStats();
+    const msg = '本次没有需要 AI 判分的题目（主观题全部为「人工判分」），已跳过阅卷。请点「人工阅卷」逐份给分。';
+    toast(msg, 'ok', 7000);
+    setNotice(msg, 'ok', 'run');
+    return;
+  }
   const plannedSheets = plannedGroups.map(planGradingSheet);
   let batches = [], batchCount = 1;
   if (!single) {
@@ -12332,16 +13444,7 @@ async function runGrading(onlyGroupId) {
   // 开跑时对题目/分值/通道做快照：阅卷中途改题不会污染后续批次口径（暂停续跑时会重新快照）。
   const payload = JSON.parse(JSON.stringify({
     channel: state.channel,
-    grading: {
-      questions: state.grading.questions,
-      materials: state.grading.materials || {},
-      confidenceThreshold: state.grading.confidenceThreshold,
-      rounding: state.grading.rounding,
-      // 学段/学科同样进快照：开跑后改设置不影响本批口径（1.2.26）
-      subject: state.grading.subject || '',
-      stage: state.grading.stage || '',
-      questionChannels: qchRun.rules
-    }
+    grading: gradingSnapshot({ questionChannels: qchRun.rules })
   }));
 
   state.runStage = 'running';
@@ -12748,7 +13851,7 @@ async function runCalibrationAi() {
     const sheets = groups.map((g) => makeGradingSheet(g, regionPayloads));
     const payload = JSON.parse(JSON.stringify({
       channel: state.channel,
-      grading: { questions: state.grading.questions, materials: state.grading.materials || {}, confidenceThreshold: state.grading.confidenceThreshold, rounding: state.grading.rounding, subject: state.grading.subject || '', stage: state.grading.stage || '', questionChannels: resolveQuestionChannels().rules },
+      grading: gradingSnapshot(),
       sheets, batch: { index: 0, count: 1, total: sheets.length, doneOffset: 0 }
     }));
     const res = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal });
@@ -12832,8 +13935,12 @@ function renderCalibrationStep3(body) {
     tb.appendChild(tr);
   });
   tbl.appendChild(tb); wrap.appendChild(tbl); body.appendChild(wrap);
-  const objCount = (state.grading.questions || []).filter((q) => q && q.type !== 'ai').length;
-  if (objCount) body.appendChild(el('p', 'muted', '（另有 ' + objCount + ' 道客观/机读题按规则或答案键判分，AI 与你必然一致，不参与校准。）'));
+  const objCount = (state.grading.questions || []).filter((q) => q && q.type !== 'ai' && !isManualType(q)).length;
+  const manualCount = manualQuestions().length;
+  if (objCount || manualCount) {
+    body.appendChild(el('p', 'muted', '（另有 ' + objCount + ' 道客观/机读题按规则或答案键判分，AI 与你必然一致，不参与校准。'
+      + (manualCount ? '人工判分的 ' + manualCount + ' 道题不发给模型，也不参与校准。' : '') + '）'));
+  }
   const foot = el('div', 'cal-foot');
   const back = el('button', 'btn btn-ghost', '上一步'); back.type = 'button';
   back.addEventListener('click', () => { state.calibration.step = 2; renderCalibration(); });
@@ -12960,15 +14067,15 @@ function exportCsv() {
         r._category === 'objective' ? '客观题' : '主观题',
         r.qid, TYPE_LABEL[r.type] || r.type,
         String(r.studentAnswer || '').replace(/\n/g, ' '), String(r.standard || '').replace(/\n/g, ' '),
-        r.score, r.points, statusText(r.status, r._category === 'objective'), r.confidence === null ? '' : r.confidence,
+        (r.pending || r.ungraded) ? '' : r.score, r.points, statusText(r.status, r._category === 'objective'), r.confidence === null ? '' : r.confidence,
         String(r.reason || '').replace(/\n/g, ' '), bd,
         r.deduction ? `${r.deduction.reason} 扣${r.deduction.deduction}分` : '',
-        r.edited ? '人工校正' : ''
+        r.manual ? '人工判分' : (r.edited ? '人工校正' : '')
       ].map(csvEscape).join(','));
     });
   });
 
-  const summary = ['', '文件,页数,学号,姓名,客观题得分,客观题满分,主观题得分,主观题满分,总分,满分,得分率,未得分数,提示数'];
+  const summary = ['', '文件,页数,学号,姓名,客观题得分,客观题满分,主观题得分,主观题满分,总分,满分,得分率,未得分数,提示数,需留意'];
   done.forEach((g) => {
     const res = groupResult(g) || groupOmrResult(g);
     const rs = combinedResults(g);
@@ -12978,7 +14085,14 @@ function exportCsv() {
       sc.total.score, sc.total.full,
       sc.total.full ? Math.round((sc.total.score / sc.total.full) * 100) + '%' : '',
       rs.filter((r) => r.status === 'wrong').length,
-      rs.filter((r) => r.needsAttention).length].map(csvEscape).join(','));
+      rs.filter((r) => r.needsAttention).length,
+      attentionCellOf(rs)].map(csvEscape).join(','));
+  });
+  // 判分失败的卷进汇总表（A3）：分数列留空，需留意写「未判分」
+  failedGroups().forEach((g) => {
+    const res = groupResult(g) || groupOmrResult(g);
+    summary.push([g.name, g.files.length, (res && res.studentId) || '', (res && res.studentName) || '',
+      '', '', '', '', '', '', '', '', '', '未判分'].map(csvEscape).join(','));
   });
 
   const rubricSection = ['', '评分细则配置,题号,评分细则'];
@@ -13051,8 +14165,20 @@ function exportExcel() {
       objective: sc.objective,
       subjective: sc.subjective,
       total: sc.total,
+      attention: attentionCellOf(rs),
       results: rs
     };
+  });
+  // 判分失败的卷也进表（A3）：分数留空、需留意列写「未判分」，否则老师从导出里看不出谁没判上。
+  failedGroups().forEach((g) => {
+    const res = groupResult(g) || groupOmrResult(g);
+    const blank = { score: '', full: 0 };
+    people.push({
+      cls: X.classNumber((res && res.className) || (res && res.class)),
+      name: cleanIdentityPart(res && res.studentName) || g.name,
+      objective: blank, subjective: blank, total: { score: '', full: 0 },
+      attention: '未判分', results: [], failed: true
+    });
   });
 
   // 收集所有题号列：客观题在前（整数），主观题在后；按数值升序去重
@@ -13074,7 +14200,7 @@ function exportExcel() {
   });
 
   // 表头：班级 | 姓名 | 客观 | 主观 | 总分 | 各题号
-  const header = ['班级', '姓名', '客观', '主观', '总分'].concat(qCols.map((q) => q.num));
+  const header = ['班级', '姓名', '客观', '主观', '总分', '需留意'].concat(qCols.map((q) => q.num));
 
   // 数据行构造（1.2.1）：两份页签共用同一套汇总逻辑，只换排序
   const buildRows = (list) => {
@@ -13085,10 +14211,10 @@ function exportExcel() {
         const num = X.qidToNumber(r.qid);
         if (num !== null) byNum.set(String(num), r);
       });
-      const row = [p.cls, p.name, p.objective.score, p.subjective.score, p.total.score];
+      const row = [p.cls, p.name, p.objective.score, p.subjective.score, p.total.score, p.attention || ''];
       qCols.forEach((q) => {
         const r = byNum.get(String(q.num));
-        if (!r) { row.push(' '); return; }
+        if (!r) { row.push(p.failed ? '' : ' '); return; }
         if (r._category === 'objective') {
           // 答对留空格，答错/未答/复核一律 ×
           row.push(r.status === 'correct' ? ' ' : '×');
@@ -13108,7 +14234,7 @@ function exportExcel() {
 
   // 列宽：身份与汇总列稍宽，题号列窄（对齐样例的紧凑打印效果）
   const columns = [
-    { width: 6 }, { width: 12 }, { width: 6 }, { width: 6 }, { width: 6 }
+    { width: 6 }, { width: 12 }, { width: 6 }, { width: 6 }, { width: 6 }, { width: 18 }
   ].concat(qCols.map(() => ({ width: 5 })));
 
   const bytes = X.build({
@@ -13483,110 +14609,6 @@ async function exportScoreDetail() {
 
 /* ------------------------- 说明文档 ------------------------- */
 
-const HELP_HTML = `
-<details class="help-section">
-  <summary>快速上手</summary>
-  <div class="help-section-body">
-    <p>按下面五步即可完成一次阅卷：</p>
-    <ol>
-      <li>在「答卷导入」上传答题卡图片或 PDF；导入前确认窗里可选择每页单独一份或每 N 页并入一份（末组不足 N 页独立成卷）。</li>
-      <li>在「答题卡浏览」确认文件；需要时点「识别题号」自动生成题目清单。</li>
-      <li>在「试卷批改 → 题目与评分标准」点题号，填写标准答案、评分细则；文科材料题先填共享题干材料。</li>
-      <li>在「答题区标注」圈定每道题的答题范围，同题可画多块；同版式卡可存为模板并套用。</li>
-      <li>点「开始阅卷」，完成后在「评分结果 / 统计分析」复核、改分并导出。</li>
-    </ol>
-    <p>首次使用可直接点「开始阅卷」跑通演示流程，不发起外部请求。</p>
-  </div>
-</details>
-
-<details class="help-section">
-  <summary>答卷导入与 PDF</summary>
-  <div class="help-section-body">
-    <ul>
-      <li>支持常见图片格式，也支持 PDF；PDF 在浏览器本地逐页转成高清图片，不上传文件。</li>
-      <li>上传面板里的选择只作为下次导入的默认；真正导入前还会弹确认窗，桌面版与考试归属同窗、浏览器版仅确认 PDF，弹窗里的选择只对当次生效。一份 PDF 扫描多名学生选「每页单独一份」（默认），同一份卡跨若干页选「每 N 页并入一份」并填写页数，最后不足 N 页独立成卷；导入后仍可在列表里逐张调整「并入上一张 / 独立成卷」。</li>
-      <li>「答题卡浏览」只管理文件：点缩略图仅选中高亮，不会跳模块；需要查看识别结果时，从左侧进入「试卷批改」。</li>
-    </ul>
-  </div>
-</details>
-
-<details class="help-section">
-  <summary>答题区标注（跨栏、跨页推荐使用）</summary>
-  <div class="help-section-body">
-    <p>标注把「哪块字属于哪道题」固定下来，模型只负责抄写，是跨栏、跨页、答案框位置不固定时最可靠的方式。</p>
-    <ol>
-      <li>选一份卡作为底稿，在题号清单里点题号，在图上拖拽画框。</li>
-      <li>同一道题可画多块，工具按画框顺序拼接；身份区（年级 / 班级 / 姓名）也可以单独画框。</li>
-      <li>画完点「存为模板」；同版式的卡可「套用到全部卡」。</li>
-      <li>跨栏识别方式选「按标注区域识别」，再开始阅卷。</li>
-    </ol>
-    <p>标注按图片比例保存，换分辨率或换设备后位置仍然对应；个别卡有偏移时可用工具栏整体平移、缩放微调。</p>
-  </div>
-</details>
-
-<details class="help-section">
-  <summary>题目、材料与评分细则</summary>
-  <div class="help-section-body">
-    <p>每道题有三块内容：<b>标准答案</b>回答「答案是什么」，<b>评分细则</b>回答「怎么给分」，<b>题干 / 材料</b>供文科材料题使用，按大题填写一次，同族小问共用。</p>
-    <p>题目清单按行显示题号、判分方式和分值；点某一行打开小窗编辑全部内容。只有同一大题含多个小问时，材料才会在清单里单列一行。</p>
-    <p>评分细则就是一个输入框，可只写一句话，例如「答出要点给 3 分，写错扣 1 分」；也可分条写评分维度、分值分配、得分点、扣分条件、评分说明。格式不限，写清楚即可。这部分文字会原样作为判分依据。</p>
-    <p>「本次阅卷总体说明」对所有题生效，例如「意思对就算对；错别字每处扣 0.5 分」。</p>
-  </div>
-</details>
-
-<details class="help-section">
-  <summary>阅卷、提示与导出</summary>
-  <div class="help-section-body">
-    <ul>
-      <li>阅卷按钮是状态机：空闲时「开始阅卷」（有进度时变「继续阅卷 X/N」），运行中变红为「暂停阅卷」；点暂停后已完成结果保留，进度条保留显示，再点「继续阅卷」只判未完成的卡。如需从头重判，点「重新开始阅卷」。按钮与进度常驻在工作区顶部，不受侧栏收起影响。</li>
-      <li>三页左侧面板都可收起 / 展开：点面板右边那条竖栏（带 ‹ 箭头、竖着写面板名），或按 Ctrl+B。收起后竖栏仍在原位、箭头翻转，再点一次就展开；三页各自的折叠状态分别记住，重启后保持。</li>
-      <li>客观题与主观题分数分开显示，并给出整卡总分；同一题跨页、跨栏会合并，只计一次分。</li>
-      <li>所有题都会直接算出分数并计入总分；置信度低、识别不确定、作答为空等情形不再拦截，只在题目下方显示「提示」文字，请留意核对，必要时用改分面板修正。</li>
-      <li>人工校正按「文件名 + 页数」保存，重传同名卡仍会找回。</li>
-      <li>可导出「学生成绩 Excel」（班级、姓名、客观、主观、总分、各题号）、「评分明细」（姓名、班级、总分、整体教师建议、主观题得分点明细），以及文本细则与规则 JSON。</li>
-      <li>教师建议默认离线生成，一段不超过 100 字；可勾选调用模型生成，失败会自动改用本地规则。建议只分析丢分点和表达问题，不评价字迹书写。</li>
-    </ul>
-  </div>
-</details>
-
-<details class="help-section">
-  <summary>参考答案生成与阅卷助手</summary>
-  <div class="help-section-body">
-    <p>「参考答案生成」把参考答案原文整理成每题的标准答案与评分细则，可按题号单独重新生成，再分别一键应用到试卷批改。条目同样按行显示，点开编辑。</p>
-    <p>「文砚阅卷助手」通过对话识别每题的材料、标准答案，生成待应用草稿；评分细则由「生成细则」按钮单独生成，确认后才写回题目。整卷总体说明请由老师在「本次阅卷总体说明」里自行维护，助手不会写入。</p>
-    <p>助手应用草稿后，参考答案模块里同题号且未被手工改过的条目会立即同步为最新值；手工改过的条目不会被覆盖，会留下「批改侧已更新」标记，可在弹窗里手动采用最新值。</p>
-    <p>长期记忆全局共用一份，按「阅卷习惯 / 评分口径 / 题号与归类 / 材料题口径 / 其他 / 待归类」分类整理。助手只在你说出长期意图时提出建议，采纳后才写入；左侧只负责随手新增，已存内容在「查看 / 管理」里维护。</p>
-  </div>
-</details>
-
-<details class="help-section">
-  <summary>任务归档（仅桌面版）</summary>
-  <div class="help-section-body">
-    <ul>
-      <li>先选择自定义工作目录，不要写入安装目录；每次导入图片或 PDF 后会先弹出确认框，选择归入已有考试或新建考试，确认后才归档。</li>
-      <li>每次导入建立独立任务；答题卡浏览页按「一场考试一张卡片」展示，点卡片在中央弹窗里查看该考试下的每次导入。</li>
-      <li>关闭程序后重新打开，在考试卡片里点「继续」即可恢复现场。</li>
-      <li>卡片上的「改名」会把该考试下所有历史导入一起改名，并迁移磁盘目录；「删除」会把整个任务目录连同原图与成绩移入系统回收站，需输入名称二次确认。</li>
-      <li>「清理原图」只把原图移入回收站，成绩与校正永久保留；清理后任务标记「仅保留成绩」，不能再继续阅卷，但仍可导出。</li>
-      <li>浏览器版没有文件归档能力，关闭前请自行导出结果。</li>
-    </ul>
-  </div>
-</details>
-
-<details class="help-section">
-  <summary>常见问题</summary>
-  <div class="help-section-body">
-    <ul>
-      <li><b>原图缺失</b>：刷新或重开后浏览器无法保留原图片，顶部会出现提示。请点提示或面板里的「重传原图」重新上传，低清预览图不能代替原图。</li>
-      <li><b>额度不足 / 模型未开通</b>：平台可能返回 401 / 403 / 429，工具会显示平台原始原因，这不是 API Key 填错，请检查套餐与用量。</li>
-      <li><b>返回内容无法解析</b>：可把「最大 Token」调到 4096 以上，或关闭模型的思考输出；原始返回会保留在提示中便于核对。</li>
-      <li><b>保存异常</b>：本机存储写入失败时右上角会出现标记，点击查看备份建议，不要直接关闭程序。</li>
-      <li><b>识别结果为空或串题</b>：优先改用「按标注区域识别」，确认每块区域绑定的题号正确，再重新阅卷。</li>
-    </ul>
-  </div>
-</details>
-
-`;
 
 /* ------------------------- 初始化 ------------------------- */
 
@@ -13659,6 +14681,9 @@ function bindEvents() {
   $('#btnRestartGrading').addEventListener('click', restartGrading);
   $('#btnCalibration').addEventListener('click', () => openCalibrationModal());
   $('#btnCalibrationClose').addEventListener('click', () => closeCalibrationModal());
+  const bq = $('#btnQmarkOpen'); if (bq) bq.addEventListener('click', () => openQmark(''));
+  const bqc = $('#btnQmarkClose'); if (bqc) bqc.addEventListener('click', () => closeQmark());
+  bindQmarkKeys();
   const be = $('#btnExportCards'); if (be) be.addEventListener('click', () => openExportPanel());
   const bec = $('#btnExportCardClose'); if (bec) bec.addEventListener('click', () => closeExportPanel());
   const bed = $('#btnExportCardChooseDir'); if (bed) bed.addEventListener('click', () => chooseExportDir());
@@ -13756,6 +14781,13 @@ function bindEvents() {
   $('#cfgColumnSensitivity').addEventListener('change', (e) => {
     state.image.columnSensitivity = Number(e.target.value);
     saveSettings();
+  });
+  if ($('#cfgIgnoreRedInk')) $('#cfgIgnoreRedInk').addEventListener('change', (e) => {
+    state.image.ignoreRedInk = !!e.target.checked;
+    saveSettings();
+    toast(state.image.ignoreRedInk
+      ? '已开启：识别时会提示模型忽略老师红笔批改痕迹。若学生用红笔答题，请关掉它。'
+      : '已关闭：识别时不再特别提示忽略红笔。', 'ok', 6000);
   });
   // 图像处理参数现仅在「答卷导入」页提供，设置页不再重复渲染（*_2 控件已移除）。
   $('#cfgColumnMode').addEventListener('change', (e) => {
@@ -14458,6 +15490,20 @@ function bindEvents() {
   $('#questionEditorModal').addEventListener('click', (e) => {
     if (e.target.id === 'questionEditorModal') closeQuestionEditor();
   });
+  /* 参考答案图的粘贴入口：只在「编辑题目」弹窗打开时接管，且焦点落在输入框/文本域里一律放行，
+     否则在题干或评分细则里 Ctrl+V 粘文字会被抢去贴图。剪贴板里没有图片时也不拦。 */
+  document.addEventListener('paste', (e) => {
+    if (!refImageEditorOpen()) return;
+    const a = document.activeElement;
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
+    const f = imageFromTransfer(e.clipboardData);
+    if (!f) return;
+    e.preventDefault();
+    applyRefImage(f, '已粘贴参考答案图');
+  });
+  // 截图回来（窗口重新获得焦点）后取一次剪贴板；取消截图则指纹相同，静默不动。
+  // 延迟 400ms 是给系统截图一点写剪贴板的余量，取不到图只提示、不改动已挂的图。
+  window.addEventListener('focus', () => { setTimeout(() => { consumeSnipImage(); }, 400); });
   window.addEventListener('scroll', closeTypePopover, true);
   window.addEventListener('resize', closeTypePopover);
   document.addEventListener('keydown', (e) => {
@@ -14765,47 +15811,65 @@ async function healthCheck() {
   renderAssistantModelStatus();
 }
 
+/** 启动阶段隔离：某一段崩了只记该段，后面的阶段照跑（尤其保证事件绑定不被牵连）。 */
+function tryStage(label, fn) {
+  try { return fn(); } catch (e) { reportUiError('启动阶段「' + label + '」', e); return null; }
+}
+
 async function init() {
-  loadSettings();
-  initInfoTips();
-  initSidebarToggles();
-  window.__sidebarReady = true;
-  requestAnimationFrame(() => maybeShowSidebarGuide(state.module));
+  // 阶段体一律写成「() => { fn(); }」而不是直接传函数引用：contract.test.js 有按字面量
+  // 查 init 调用点的断言（'loadPanes();' 那类），传引用会让那些契约凭空失效。
+  tryStage('读取设置', () => { loadSettings(); });
+  // 事件绑定紧跟设置：bindEvents 只认静态骨架和 state，不依赖任何渲染结果。
+  // 放在最后时，前面任一阶段抛错就等于「界面画完了但每个按钮都没监听」，且零提示。
+  tryStage('事件绑定', () => { bindEvents(); });
+  tryStage('提示与侧栏', () => {
+    initInfoTips();
+    initSidebarToggles();
+    window.__sidebarReady = true;
+    requestAnimationFrame(() => maybeShowSidebarGuide(state.module));
+  });
 
   // 主题：优先用设置里保存的，没有则用旧的独立键
-  let savedTheme = state.theme;
-  try {
-    const legacy = localStorage.getItem(THEME_KEY);
-    if (legacy === 'dark' || legacy === 'light') savedTheme = legacy;
-  } catch (e) { /* noop */ }
-  state.theme = savedTheme || 'auto';
-  applyTheme();
+  tryStage('主题', () => {
+    let savedTheme = state.theme;
+    try {
+      const legacy = localStorage.getItem(THEME_KEY);
+      if (legacy === 'dark' || legacy === 'light') savedTheme = legacy;
+    } catch (e) { /* noop */ }
+    state.theme = savedTheme || 'auto';
+    applyTheme();
+  });
 
-  // 上次停留的模块与页签
-  loadPanes();
+  tryStage('恢复页签', () => { loadPanes(); });
+  tryStage('会话与退出守卫', () => {
+    syncOnetimeSessionUI();
+    // 桌面版退出守卫：主进程 before-quit 握手，渲染进程判定是否需要拦截未导出的一次性会话。
+    if (window.WenyanShell && window.WenyanShell.onExitRequest) {
+      window.WenyanShell.onExitRequest(() => {
+        let allowed = true;
+        try { allowed = onExitRequested(); } catch (e) { allowed = true; }
+        window.WenyanShell.exitDecision(!!allowed);
+      });
+    }
+  });
 
-  syncOnetimeSessionUI();
-  // 桌面版退出守卫：主进程 before-quit 握手，渲染进程判定是否需要拦截未导出的一次性会话。
-  if (window.WenyanShell && window.WenyanShell.onExitRequest) {
-    window.WenyanShell.onExitRequest(() => {
-      let allowed = true;
-      try { allowed = onExitRequested(); } catch (e) { allowed = true; }
-      window.WenyanShell.exitDecision(!!allowed);
-    });
-  }
-  fillChannelForm();
-  updateChannelSummary();
-  $('#cfgThreshold').value = state.grading.confidenceThreshold;
-  $('#cfgRounding').value = state.grading.rounding;
-  if ($('#cfgSubject')) $('#cfgSubject').value = state.grading.subject || '';
-  if ($('#cfgStage')) $('#cfgStage').value = state.grading.stage || '';
-  renderScopeLockUi(); // 启动时按锁定态摆好只读行与下拉：未锁定时解锁入口不该露出来
-  $('#cfgGlobalNotes').value = state.grading.notes || '';
-  $('#cfgMaxDim').value = state.image.maxDim;
-  $('#cfgColumnMaxDim').value = state.image.columnMaxDim;
-  $('#cfgQuality').value = state.image.quality;
-  $('#cfgColumnSensitivity').value = String(state.image.columnSensitivity);
-  $('#cfgColumnMode').value = state.columnMode || 'region';
+  tryStage('参数回填', () => {
+    fillChannelForm();
+    updateChannelSummary();
+    $('#cfgThreshold').value = state.grading.confidenceThreshold;
+    $('#cfgRounding').value = state.grading.rounding;
+    if ($('#cfgSubject')) $('#cfgSubject').value = state.grading.subject || '';
+    if ($('#cfgStage')) $('#cfgStage').value = state.grading.stage || '';
+    renderScopeLockUi(); // 启动时按锁定态摆好只读行与下拉：未锁定时解锁入口不该露出来
+    $('#cfgGlobalNotes').value = state.grading.notes || '';
+    $('#cfgMaxDim').value = state.image.maxDim;
+    $('#cfgColumnMaxDim').value = state.image.columnMaxDim;
+    $('#cfgQuality').value = state.image.quality;
+    $('#cfgColumnSensitivity').value = String(state.image.columnSensitivity);
+    if ($('#cfgIgnoreRedInk')) $('#cfgIgnoreRedInk').checked = !!state.image.ignoreRedInk;
+    $('#cfgColumnMode').value = state.columnMode || 'region';
+  });
 
   // 首次进入拉取默认规则
   try {
@@ -14818,37 +15882,43 @@ async function init() {
     }
   } catch (e) { /* 服务未启动时仍可展示界面 */ }
 
-  renderRules();
-  renderRunButton();
-  renderSheetList();
-  renderPreview();
-  renderScores();
-  renderStats();
-  renderAssistant();
-  renderAnnotate();
-  $('#helpBody').innerHTML = HELP_HTML;
-  loadAiDims();
-  renderStatsSettings();
-  renderAiDimsSettings();
-  bindEvents();
-  bindStatsSettings();
-  bindAiDimsSettings();
-  bindNextHint();
-  await initArchive();
-  renderArchiveStatus();
-  // 启动不再跳到上次模块，固定停在 HTML 默认 active 的「答卷导入」（流程第一步，对新手更直观）。
-  // 仍执行 switchModule 的初始化副作用（页签恢复、告警刷新、便利贴解析、记录当前模块）；
-  // HTML 里 intake 本就是 active，不会闪烁。
-  switchModule('intake', { intent: 'system' });
-  healthCheck();
-  refreshOcrEngineStatus(); // 本地 OCR 引擎状态（不 await，失败不影响启动）
+  tryStage('首屏渲染', () => {
+    renderRules();
+    renderRunButton();
+    renderSheetList();
+    renderPreview();
+    renderScores();
+    renderStats();
+    renderAssistant();
+    renderAnnotate();
+    loadAiDims();
+    renderStatsSettings();
+    renderAiDimsSettings();
+  });
+  tryStage('设置页绑定', () => {
+    bindStatsSettings();
+    bindAiDimsSettings();
+    bindNextHint();
+  });
+  try {
+    await initArchive();
+    renderArchiveStatus();
+  } catch (e) { reportUiError('启动阶段「归档」', e); }
+  tryStage('进入导入页', () => {
+    // 启动不再跳到上次模块，固定停在 HTML 默认 active 的「答卷导入」（流程第一步，对新手更直观）。
+    // 仍执行 switchModule 的初始化副作用（页签恢复、告警刷新、便利贴解析、记录当前模块）；
+    // HTML 里 intake 本就是 active，不会闪烁。
+    switchModule('intake', { intent: 'system' });
+    healthCheck();
+    refreshOcrEngineStatus(); // 本地 OCR 引擎状态（不 await，失败不影响启动）
+  });
   // 桌面版会话恢复终态：检测到上次未完成的阅卷会话时弹窗询问（仅读 manifest 摘要，不读原图）
-  await maybeOfferResumeSession();
+  try { await maybeOfferResumeSession(); } catch (e) { reportUiError('启动阶段「会话恢复」', e); }
   // 任务 B：首屏双入口。零数据默认高亮「快速阅卷」，老手可一键走「完整功能」。
-  maybeShowQuickGate();
+  tryStage('首屏入口', () => { maybeShowQuickGate(); });
 }
 
-document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('DOMContentLoaded', () => { init().catch((e) => reportUiError('启动', e)); });
 
 /* ============ 弹层毛玻璃：遮罩栈只糊最上层 ============ */
 /* 弹层都是靠 hidden 属性开关的静态根节点，所以用 MutationObserver 统一盯属性，
@@ -14891,3 +15961,41 @@ function watchMaskStack() {
 }
 
 document.addEventListener('DOMContentLoaded', watchMaskStack);
+
+/* ============================================================
+ * 1.4.2 桌面版自绘窗口键
+ * 浏览器版没有 WenyanWindow，#winControls 保持 hidden；桌面版才显示并接线。
+ * ============================================================ */
+function setupWindowControls() {
+  const W = window.WenyanWindow;
+  const box = document.getElementById('winControls');
+  if (!W || !W.available || !box) return;
+  const btnMin = document.getElementById('btnWinMin');
+  const btnMax = document.getElementById('btnWinMax');
+  const btnClose = document.getElementById('btnWinClose');
+  const bar = document.querySelector('.topbar');
+  if (!btnMin || !btnMax || !btnClose || !bar) return;
+
+  const setMaximized = (on) => {
+    btnMax.setAttribute('aria-label', on ? '还原' : '最大化');
+    btnMax.title = on ? '还原' : '最大化';
+    const use = btnMax.querySelector('use');
+    if (use) use.setAttribute('href', on ? '#i-win-restore' : '#i-win-max');
+  };
+
+  box.hidden = false;
+  btnMin.addEventListener('click', () => W.minimize());
+  btnMax.addEventListener('click', () => W.toggleMaximize());
+  btnClose.addEventListener('click', () => W.close());
+  if (W.onMaxState) W.onMaxState(setMaximized);
+  if (W.getState) W.getState().then((s) => setMaximized(!!(s && s.maximized))).catch(() => {});
+
+  // 顶栏空白处双击 = 最大化 / 还原，替代原生标题栏的双击行为
+  bar.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button, .chip, .busy-chip, .win-controls')) return;
+    W.toggleMaximize();
+  });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupWindowControls);
+else setupWindowControls();

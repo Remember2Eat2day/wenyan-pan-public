@@ -5,6 +5,12 @@
  * 运行：node test/align-check.js
  */
 const assert = require('assert');
+// 断言计数由包装器给出：本套件收尾只 print 一句 prose「ALL PASS」，
+// 门禁的汇总行正则抓不到数量，会被读成「跑完零断言」的假绿灯。
+let passed = 0;
+function eq(actual, expected, msg) { passed++; return assert.strictEqual(actual, expected, msg); }
+function deepEq(actual, expected, msg) { passed++; return assert.deepStrictEqual(actual, expected, msg); }
+function ok(value, msg) { passed++; return assert(value, msg); }
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -72,7 +78,7 @@ print(json.dumps(out))
   put('[1] 引擎状态');
   const status = align.getAlignStatus({ python: interp, script: PY });
   put('    ' + JSON.stringify(status));
-  assert.strictEqual(status.available, true, '引擎应可用');
+  eq(status.available, true, '引擎应可用');
 
   put('[2] 正常歪卡对齐');
   const good = await align.alignImages({
@@ -81,10 +87,10 @@ print(json.dumps(out))
     options: { minCorrelation: 0.85, maxSide: 1400 }
   }, { python: interp, script: PY });
   put('    ok=' + good.ok + ' status=' + good.items[0].status + ' cc=' + good.items[0].correlation);
-  assert.strictEqual(good.ok, true);
-  assert.strictEqual(good.items[0].status, 'ok', '轻微歪斜应对齐成功');
-  assert(good.items[0].correlation >= 0.85, '相关系数应达阈值');
-  assert(good.items[0].image && good.items[0].image.length > 1000, '应返回对齐图');
+  eq(good.ok, true);
+  eq(good.items[0].status, 'ok', '轻微歪斜应对齐成功');
+  ok(good.items[0].correlation >= 0.85, '相关系数应达阈值');
+  ok(good.items[0].image && good.items[0].image.length > 1000, '应返回对齐图');
 
   put('[3] 无方向点卡（4 朝向尝试）');
   const worn = await align.alignImages({
@@ -93,7 +99,7 @@ print(json.dumps(out))
     options: { minCorrelation: 0.85, maxSide: 1400 }
   }, { python: interp, script: PY });
   put('    status=' + worn.items[0].status + ' cc=' + worn.items[0].correlation);
-  assert.strictEqual(worn.items[0].status, 'ok', '无方向点的正向卡应能对齐');
+  eq(worn.items[0].status, 'ok', '无方向点的正向卡应能对齐');
 
   put('[4] 无黑方块且内容不匹配 → 仍降级原图');
   const blank = await align.alignImages({
@@ -103,8 +109,8 @@ print(json.dumps(out))
   }, { python: interp, script: PY });
   const bi = blank.items[0];
   put('    status=' + bi.status + ' reason=' + bi.reason);
-  assert.strictEqual(bi.status, 'fallback', '无方块且 ECC 不收敛应降级');
-  assert(bi.image === fixtures.blank, '降级应回传原图');
+  eq(bi.status, 'fallback', '无方块且 ECC 不收敛应降级');
+  ok(bi.image === fixtures.blank, '降级应回传原图');
 
   put('[5] 批量顺序稳定性');
   const batch = await align.alignImages({
@@ -112,8 +118,8 @@ print(json.dumps(out))
     images: [fixtures.good, fixtures.blank, fixtures.worn],
     options: { minCorrelation: 0.85, maxSide: 1400 }
   }, { python: interp, script: PY });
-  assert.strictEqual(batch.items.length, 3);
-  assert.deepStrictEqual(batch.items.map(x => x.status), ['ok', 'fallback', 'ok']);
+  eq(batch.items.length, 3);
+  deepEq(batch.items.map(x => x.status), ['ok', 'fallback', 'ok']);
   put('    items=' + batch.items.map(x => x.status).join(','));
 
   put('[6] 无方块轻微偏移成功对齐（模板端 + 学生端）');
@@ -124,14 +130,14 @@ print(json.dumps(out))
   }, { python: interp, script: PY });
   put('    ok=' + nc.ok + ' ready=' + nc.templateReady + ' corners=' + JSON.stringify(nc.templateCorners)
     + ' status=' + nc.items[0].status + ' cc=' + nc.items[0].correlation);
-  assert.strictEqual(nc.ok, true, '模板无方块不应报错退出');
-  assert.strictEqual(nc.templateReady, true, '模板无方块仍应 ready');
-  assert.strictEqual(nc.templateCorners, null, '模板无方块 corners 应为 null');
-  assert.strictEqual(nc.items[0].status, 'ok', '同版式轻微偏移应跳过透视直接 ECC 成功');
-  assert(nc.items[0].correlation >= 0.85, 'cc 应达 0.85 阈值');
-  assert(nc.items[0].image && nc.items[0].image.length > 1000, '应返回对齐图');
+  eq(nc.ok, true, '模板无方块不应报错退出');
+  eq(nc.templateReady, true, '模板无方块仍应 ready');
+  eq(nc.templateCorners, null, '模板无方块 corners 应为 null');
+  eq(nc.items[0].status, 'ok', '同版式轻微偏移应跳过透视直接 ECC 成功');
+  ok(nc.items[0].correlation >= 0.85, 'cc 应达 0.85 阈值');
+  ok(nc.items[0].image && nc.items[0].image.length > 1000, '应返回对齐图');
 
-  put('ALL PASS');
+  put('通过 ' + passed + ' 项，失败 0 项：ALL PASS');
 }
 
 main().catch(e => { console.error('FAIL', e); process.exitCode = 1; });

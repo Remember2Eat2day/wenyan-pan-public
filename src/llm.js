@@ -487,6 +487,15 @@ function sleep(ms) {
  */
 const QUOTA_HINT_RE = /insufficient[_ -]?quota|quota[_ -]?(exceeded|exhausted|used[_ -]?up)|out[_ -]?of[_ -]?(quota|credits?|balance)|credits?[_ -]?(exhausted|insufficient|depleted|used[_ -]?up)|balance[_ -]?(insufficient|not enough|depleted)|unpurchased|not[_ -]?purchased|payment[_ -]?required|billing|欠费|额度(不足|耗尽|用完)|余额(不足|耗尽)|未开通|套餐(已)?到期|资源包(已)?用完/i;
 
+/**
+ * 单卷属性类拒绝：内容审查拦截、上下文/输入超长。它们只说明「这一份」过不去，
+ * 换一份可能就正常。以前它们和「模型名/地址写错」共用 BAD_REQUEST，而 BAD_REQUEST 在
+ * server.js 的 CHANNEL_FATAL_CODES 里，于是敏感卷或超长卷会让整批中止、续跑再撞同一次
+ * （v1.7.7 审计 B1）。现在单独成码，不进任何中断名单。
+ */
+const CONTENT_FILTER_RE = /content[_ -]?(filter|policy|moderation|safety)|safety[_ -]?(settings|policy)|moderation|data[_ -]?inspection|prohibited|敏感|违规|违禁|不适宜|内容审查|风控/i;
+const CONTEXT_LENGTH_RE = /context[_ -]?length|maximum context|input is too long|prompt is too long|too many tokens|token[_ -]?limit|exceeds?[^.]{0,24}(context|token|length)|超出[^.]{0,12}(上下文|长度|窗口)|上下文[^.]{0,4}(过|超)长|长度超限/i;
+
 function providerHint(bodyText) {
   const raw = String(bodyText == null ? '' : bodyText).trim();
   if (!raw) return '';
@@ -518,6 +527,22 @@ function classifyHttp(status, bodyText) {
   }
   if (status === 429) {
     return new LlmError('RATE_LIMITED', `触发接口限流（HTTP 429），建议降低并发或稍后重试${hint ? '：' + hint : ''}`, {
+      status,
+      body,
+      providerHint: hint
+    });
+  }
+  if (status === 413 || (status === 400 && CONTEXT_LENGTH_RE.test(body))) {
+    return new LlmError('CONTEXT_TOO_LONG',
+      `本份答卷超出模型上下文长度（HTTP ${status}），可调小「图像最长边」或把答题区域拆细后单独重阅${hint ? '：' + hint : ''}`, {
+      status,
+      body,
+      providerHint: hint
+    });
+  }
+  if ((status === 400 || status === 451) && CONTENT_FILTER_RE.test(body)) {
+    return new LlmError('CONTENT_FILTERED',
+      `本份答卷被接口内容审查拒绝（HTTP ${status}），属单份问题不影响其它答卷；可换模型或人工判该份${hint ? '：' + hint : ''}`, {
       status,
       body,
       providerHint: hint

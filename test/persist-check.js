@@ -17,7 +17,8 @@ const PORT = Number(process.env.PERSIST_PORT || 5198);
 // 按进程分配调试端口，避免上一次残留的 Edge 调试实例被误连到本次验证。
 const CDP_PORT = Number(process.env.PERSIST_CDP || (10000 + (process.pid % 2000)));
 const APP_URL = 'http://127.0.0.1:' + PORT + '/';
-const PROFILE = process.env.PERSIST_PROFILE || path.join(os.tmpdir(), 'wenyan-persist-profile-' + PORT + '-' + process.pid);
+const browserProfile = require('./browser-profile.js');
+const PROFILE = process.env.PERSIST_PROFILE || browserProfile.cleanupOnExit(browserProfile.make('persist-' + PORT));
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
 function getJSON(url) {
@@ -132,6 +133,17 @@ async function connectPage() {
     return JSON.parse(localStorage.getItem('answer-sheet-grader.settings.v1') || '{}').grading.questions[0].rubric.text;
   })()`);
   console.log('写入 localStorage 的评分细则:', wrote);
+  /* 写完立刻关浏览器会让 localStorage 来不及 flush（LevelDB 是异步落盘），重启后读到的
+     就是默认设置——同一段代码两次跑出 1 败 1 过，根因在这里。先 reload 并轮询确认
+     「刷新后标记还在」，才算真的写进去了。 */
+  await cdp.eval('location.reload(); true');
+  let flushed = '';
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    flushed = await cdp.eval(`(function(){ try { return (JSON.parse(localStorage.getItem('answer-sheet-grader.settings.v1')||'{}').grading.questions[0].rubric.text) || ''; } catch (e) { return ''; } })()`);
+    if (flushed === MARKER_RUBRIC) break;
+  }
+  console.log('刷新后仍在 localStorage 的评分细则:', flushed);
   try { await cdp.send('Browser.close'); } catch (_) {}
   cdp.close();
   await closeBrowser(browser);
@@ -140,21 +152,38 @@ async function connectPage() {
   browser = await openBrowser();
   cdp = await connectPage();
   await cdp.eval('location.href = ' + JSON.stringify(APP_URL));
-  await sleep(2500);
+  // init 是异步的：页面慢时上一秒还空着、下一秒才恢复，固定 sleep 会读回默认值。
+  // 下面的读回改为轮询（最多 20 秒），到点仍不对才算真失败。
+  await sleep(1200);
 
-  const restored = await cdp.eval(`(function(){
+  const READBACK = `(function(){
     const raw = JSON.parse(localStorage.getItem('answer-sheet-grader.settings.v1') || '{}');
+    if (typeof state === 'undefined') return {};
     return {
       lsRubric: raw.grading && raw.grading.questions && raw.grading.questions[0] && raw.grading.questions[0].rubric && raw.grading.questions[0].rubric.text,
       stateRubric: state.grading.questions[0] && state.grading.questions[0].rubric && state.grading.questions[0].rubric.text,
       stateModel: state.channel.model,
       stateMaterial: state.grading.materials && state.grading.materials['16']
     };
-  })()`);
+  })()`;
+  let restored = {};
+  for (let i = 0; i < 40; i++) {
+    restored = await cdp.eval(READBACK);
+    if (restored.lsRubric === MARKER_RUBRIC && restored.stateRubric === MARKER_RUBRIC
+      && restored.stateModel === 'persist-model-x') break;
+    await sleep(500);
+  }
   console.log('重启后读回:', JSON.stringify(restored, null, 2));
 
-  const ok = restored.lsRubric === MARKER_RUBRIC && restored.stateRubric === MARKER_RUBRIC && restored.stateModel === 'persist-model-x';
-  console.log(ok ? '\n✅ 通过：数据在退出重开后完整保留' : '\n❌ 失败：数据未正确恢复');
+  const parts = [
+    ['localStorage 里的细则', restored.lsRubric === MARKER_RUBRIC],
+    ['state 里的细则', restored.stateRubric === MARKER_RUBRIC],
+    ['state 里的模型名', restored.stateModel === 'persist-model-x']
+  ];
+  const ok = parts.every((x) => x[1]);
+  const bad = parts.filter((x) => !x[1]).length;
+  parts.forEach((x) => console.log('  ' + (x[1] ? '\u2713 ' + x[0] : '\u2717 ' + x[0] + ' 未恢复')));
+  console.log((ok ? '\n✅ 通过 ' : '\n❌ 失败：数据未正确恢复，通过 ') + parts.length + ' 项，失败 ' + bad + ' 项');
 
   try { await cdp.send('Browser.close'); } catch (_) {}
   cdp.close();

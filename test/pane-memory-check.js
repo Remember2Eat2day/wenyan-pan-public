@@ -4,7 +4,7 @@
  * 模块页签状态独立 + 内置默认长期记忆的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5228
- *   msedge --headless=new --remote-debugging-port=9366 --user-data-dir=%TEMP%\asg-pane-profile http://127.0.0.1:5228/
+ *   msedge --headless=new --remote-debugging-port=9366 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-pane-profile http://127.0.0.1:5228/
  *   CDP_PORT=9366 APP_URL=http://127.0.0.1:5228/ node test/pane-memory-check.js
  *
  * 覆盖：

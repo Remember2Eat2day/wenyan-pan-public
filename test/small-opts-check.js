@@ -45,7 +45,9 @@ function check(n,ok,d){if(ok){pass++;console.log('  ✓ '+n);}else{fail++;consol
     var cs=getComputedStyle(btn);
     return JSON.stringify({minHeight:cs.minHeight,alignSelf:cs.alignSelf,hasField:!!sel});
   })()`));
-  check('按钮 min-height 34px 且底边对齐', align.minHeight==='34px'&&align.alignSelf==='end', align);
+  /* 1.7.2 把阅卷口径条的按钮与下拉统一成 36px（原先按钮 34.0、下拉 35.3，顶边差 1.3px 看着高低不齐），
+     期望值跟着走；底边对齐靠 align-self:end。 */
+  check('按钮 min-height 36px 且底边对齐', align.minHeight==='36px'&&align.alignSelf==='end', align);
 
   console.log('\n[薄弱检索 + Excel]');
   const weak=JSON.parse(await c.eval(`(function(){

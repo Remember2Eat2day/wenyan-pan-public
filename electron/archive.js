@@ -336,6 +336,12 @@ function updateTask(payload) {
     updatedAt: Date.now(),
     originalIndex: Array.isArray(originalIndex) ? originalIndex : []
   });
+  // 分批归档的保护位必须留在盘上：前端快照里从来没有 archiveBatch（它从不读这个字段），
+  // 整体覆盖会把它抹掉。之后从第 0 批重试时，saveTask 里「清掉未完整保存的旧字节」那一支
+  // 就不会触发，新旧半批被拼成一份看似完整的档案，原图归属永久错乱（v1.7.7 审计 B2）。
+  if (finalManifest.archiveBatch === undefined && existing && existing.archiveBatch) {
+    finalManifest.archiveBatch = existing.archiveBatch;
+  }
   atomicWriteJson(manifestPath, finalManifest);
   return { ok: true, taskId: manifest.id };
 }
@@ -722,7 +728,7 @@ function register() {
 }
 
 module.exports = {
-  register, safeSegment, safeFileName,
+  register, safeSegment, safeFileName, atomicWriteJson,
   // 任务包函数导出供端到端测试调用（主进程 IPC 仍走 register 注册）
   exportPackage, inspectPackage, importPackage, estimatePackageSize,
   saveTask, loadTask, listTasks

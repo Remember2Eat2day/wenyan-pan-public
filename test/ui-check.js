@@ -3,8 +3,8 @@
  * 端到端 UI 验证（可选）：
  *   1) 启动服务：node server.js --port 5188
  *   2) 启动无头浏览器（任选其一）：
- *      Edge : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --remote-debugging-port=9222 --user-data-dir=%TEMP%\asg-profile http://127.0.0.1:5188/
- *      Chrome: chrome --headless=new --remote-debugging-port=9222 --user-data-dir=%TEMP%\asg-profile http://127.0.0.1:5188/
+ *      Edge : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --remote-debugging-port=9222 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-profile http://127.0.0.1:5188/
+ *      Chrome: chrome --headless=new --remote-debugging-port=9222 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-profile http://127.0.0.1:5188/
  *   3) 运行：node test/ui-check.js
  * 截图输出目录可用 SHOT_DIR 环境变量指定（默认为系统临时目录下的 answer-sheet-grader-shots）。
  */
@@ -467,21 +467,6 @@ class Cdp {
   console.log('统计成绩行数（应为答题卡份数）:', statsRows);
   await cdp.shot(path.join(OUT, '06-stats.png'));
 
-  /* ---------- 7) 说明页：默认折叠，点击展开 ---------- */
-  await cdp.eval(`document.querySelector('#gradingTabs .tab[data-tab="help"]').click()`);
-  await new Promise((r) => setTimeout(r, 300));
-  const helpAccordion = await cdp.eval(`(function(){
-    const secs = Array.from(document.querySelectorAll('#helpBody .help-section'));
-    const before = secs.filter(s=>s.open).length;
-    if (secs[0]) secs[0].querySelector('summary').click();
-    const after = secs.filter(s=>s.open).length;
-    return { count: secs.length, before, after, title: secs[0] && secs[0].querySelector('summary').textContent };
-  })()`);
-  console.log('说明页折叠章节:', helpAccordion);
-  if (helpAccordion.count < 5 || helpAccordion.before !== 0 || helpAccordion.after !== 1) {
-    throw new Error('说明与规范应默认全部折叠，点击标题后只展开对应章节');
-  }
-  await cdp.shot(path.join(OUT, '07-help.png'));
 
   /* ---------- 8) 三大模块：切换与内容归属 ---------- */
   const moduleSwitch = await cdp.eval(`(function(){
@@ -544,8 +529,10 @@ class Cdp {
   console.log('主题切换:', themeTest);
   const accentTest = await cdp.eval(`(function(){
     const swatches = Array.from(document.querySelectorAll('#accentSwatches .accent-swatch'));
-    if (swatches.length !== 7) return { count: swatches.length, ok:false };
-    swatches[5].click();
+    if (swatches.length !== ACCENT_PRESETS.length || swatches.length < 8) return { count: swatches.length, ok:false };
+    const blue = document.querySelector('#accentSwatches .accent-swatch[data-accent="blue"]');
+    if (!blue) return { count: swatches.length, ok:false };
+    blue.click();
     const picked = getComputedStyle(document.body).getPropertyValue('--primary').trim();
     const savedPicked = JSON.parse(localStorage.getItem('answer-sheet-grader.settings.v1') || '{}').accent;
     const input = document.querySelector('#cfgAccentColor');

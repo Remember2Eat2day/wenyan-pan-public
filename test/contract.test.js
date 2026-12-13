@@ -108,20 +108,20 @@ t('主导航四个图标为方案 C 饱满版：闭合主体 + 40px 渲染 + cur
     && settings.indexOf('circle cx="8.5" cy="16" r="1.8"') >= 0, '滑钮位置与规格一致');
   assert.ok(settings.indexOf('circle cx="9.8" cy="5.3" r="2.7"') < 0 && rail.indexOf('circle cx="12" cy="12" r="7"') < 0,
     '旧裸滑杆 / 虚线齿轮已完全移除');
-  // 尺寸：容器 56px、图形 40px（= 容器 − 16），窄屏降为 48/34 并把描边提到 2
-  assert.ok(/\.module-tab \{[\s\S]*?width: 56px; padding: 8px 0;/.test(css), '导航卡片容器 56px');
-  assert.ok(css.indexOf('.rail-icon svg { width: 40px; height: 40px; display: block; }') >= 0,
-    '图标渲染 40px = 容器 − 16px（不用 transform: scale 放大）');
-  assert.ok(/\.rail-icon svg \{ width: 34px; height: 34px; stroke-width: 2; \}/.test(css),
-    '窄屏 34px 图形须把描边提到 2');
-  // 三态：默认白底灰线、悬停浅绿、选中主色实底反白
-  assert.ok(/\.module-tab \{[\s\S]*?border: 1px solid var\(--border\); border-radius: var\(--radius-lg\); background: var\(--surface-card\);[\s\S]*?color: var\(--text-3\);/.test(css)
-    && css.indexOf('--radius-lg: 16px;') >= 0,
-    '默认态＝白底 + 浅边框 + 灰前景');
-  assert.ok(css.indexOf('.module-tab:hover { color: var(--primary); background: var(--primary-softer); border-color: var(--primary); }') >= 0,
-    '悬停=浅绿底 + 绿前景');
-  assert.ok(css.indexOf('.module-tab.active { color: var(--on-accent); background: var(--primary); border-color: transparent; }') >= 0,
-    '选中=主色实底 + 反白图元（夜间自动换成深色图元，不能再写死 #fff）');
+  // 尺寸（1.4 图标轨）：容器 48×48、图形 22px，窄屏降为 44/20 并把描边提到 2
+  assert.ok(/\.module-tab \{[\s\S]*?width: 48px; height: 48px; padding: 0;/.test(css), '导航图标容器 48×48');
+  assert.ok(css.indexOf('.rail-icon svg { width: 22px; height: 22px; display: block; }') >= 0,
+    '图标渲染 22px（不用 transform: scale 放大）');
+  assert.ok(/\.rail-icon svg \{ width: 20px; height: 20px; stroke-width: 2; \}/.test(css),
+    '窄屏 20px 图形须把描边提到 2');
+  // 三态：默认无底无框灰图元、悬停浅主色底、选中浅主色底 + 主色图元
+  assert.ok(/\.module-tab \{[\s\S]*?border: 1px solid transparent; border-radius: var\(--radius-control\); background: transparent;[\s\S]*?color: var\(--text-3\);/.test(css)
+    && css.indexOf('--radius-control: 12px;') >= 0,
+    '默认态＝无底无框 + 灰图元');
+  assert.ok(css.indexOf('.module-tab:hover { color: var(--primary); background: var(--state-bg); }') >= 0,
+    '悬停=浅主色底 + 主色图元');
+  assert.ok(css.indexOf('.module-tab.active { color: var(--primary); background: var(--state-bg-strong); border-color: transparent; }') >= 0,
+    '选中=比悬停更重一档的主色底 + 主色图元（深浅主题都靠变量自适应，不写死颜色）');
   assert.ok(css.indexOf('.rail-icon svg { transform') < 0 && /rail-icon[^{]*\{[^}]*transform: scale/.test(css) === false,
     '不得用 transform: scale 冒充放大');
 });
@@ -138,14 +138,15 @@ t('侧栏布局收紧 + 分组线：主业务三项 / 分隔线 / 设置独立�
   assert.ok(rail.indexOf('class="nav-divider" aria-hidden="true"') >= 0, '分隔线为纯装饰，须 aria-hidden');
   assert.ok(/\.nav-group \{ display: flex; flex-direction: column; align-items: center; gap: 10px; \}/.test(css),
     '组内间距硬约束 10px');
-  assert.ok(/\.nav-divider \{[\s\S]*?width: 34px; height: 1px;[\s\S]*?background: var\(--sidebar-divider\); margin: 14px 0;/.test(css),
-    '分隔线 34×1px、上下各 14px');
+  assert.ok(/\.nav-divider \{[\s\S]*?width: 24px; height: 1px;[\s\S]*?background: var\(--sidebar-divider\); margin: 14px 0;/.test(css),
+    '分隔线 24×1px、上下各 14px');
   assert.ok(css.indexOf('--sidebar-divider: var(--border-strong)') >= 0, '分隔线色走主题变量，深浅色自适应');
-  assert.ok(/\.app-rail \{[\s\S]*?padding: 14px 12px 12px;/.test(css), '侧栏外边距收紧 14/12');
-  assert.ok(/\.rail-title \{[^}]*margin-bottom: 22px;/.test(css), '品牌区到第一个图标 22px（20–24 区间）');
-  assert.ok(/\.module-tab \{[\s\S]*?gap: 7px;/.test(css), '图标与标签间距 7px（6–8 区间）');
-  assert.ok(/\.rail-label \{ font-size: 12px; font-weight: 500; line-height: 1\.2;/.test(css), '标签 12px / 500');
-  assert.ok(!/\.rail-label \{[^}]*font-size: 12\.5px/.test(css), '字号分级段不得把导航标签重新抬回 12.5px');
+  assert.ok(/\.app-rail \{[\s\S]*?width: 72px; flex: 0 0 72px;/.test(css), '图标轨宽 72px');
+  assert.ok(/\.app-rail \{[\s\S]*?padding: 18px 12px 14px;/.test(css), '图标轨外边距 18/12/14');
+  assert.ok(/\.rail-title \{ display: none; \}/.test(css), '轨道顶部说明文字隐藏');
+  assert.ok(/\.module-tab \{[\s\S]*?gap: 0;/.test(css), '图标轨内不再留图标与标签间距');
+  assert.ok(/\.rail-label \{[\s\S]*?position: absolute;[\s\S]*?clip-path: inset\(50%\);/.test(css),
+    '标签视觉隐藏但仍留在可访问树里（按钮可访问名称不丢）');
   assert.ok(css.indexOf('.module-tab::before') < 0 && css.indexOf('.module-tab.active::before') < 0,
     '须移除选中项左侧的绿色竖条');
   assert.ok(!/\.module-tab\.active \{[^}]*font-weight/.test(css), '选中项不加粗，避免切换时文字宽度跳动');
@@ -173,7 +174,7 @@ t('答卷导入只管文件，试卷批改保留评阅情况与评分功能', ()
   assert.ok(!intake.includes('btnGalleryToReview') && !intake.includes('去评阅'),
     '答卷导入不应保留“去评阅”跳转入口');
   // 试卷批改：评阅情况（原 cards 整块迁入）+ 评分结果 + 统计 + 说明
-  ['btnRun', 'gradingTabs', 'data-pane="cards"', 'data-pane="scores"', 'data-pane="stats"', 'data-pane="help"',
+  ['btnRun', 'gradingTabs', 'data-pane="cards"', 'data-pane="scores"', 'data-pane="stats"',
     'sheetList', 'previewWrap', 'ocrList'].forEach((s) => {
     assert.ok(grading.indexOf(s) >= 0, '试卷批改缺少：' + s);
   });
@@ -436,7 +437,7 @@ t('助手会话滚动层与新宋字体', () => {
   assert.ok(js.indexOf("$('#assistantMessagesScroll') || box") >= 0, '消息渲染未写入滚动层');
   assert.ok(css.indexOf('.assistant-messages-scroll') >= 0 && css.indexOf('mask-image') >= 0, '会话滚动层缺少上下渐隐遮罩');
   assert.ok(css.indexOf('scrollbar-gutter: stable') >= 0, '会话滚动层未预留滚动条位置');
-  assert.ok(/\.assistant-msg-text\s*\{[^}]*font-family:\s*"新宋"/.test(css), '聊天正文未使用新宋字体栈');
+  assert.ok(/\.assistant-msg-text\s*\{[^}]*font-family:\s*var\(--font-sans\)/.test(css), '聊天正文应使用全局 sans 栈（1.7.0 起取消宋体衬线）');
 });
 
 t('长期记忆条目化快捷添加与管理弹窗入口齐全', () => {
@@ -468,7 +469,11 @@ t('风格化增强：顶部栏/侧栏阴影与圆润交流界面', () => {
     assert.ok(css.indexOf(token) >= 0, '缺少样式变量 ' + token);
   });
   assert.ok(css.indexOf('.topbar {') >= 0 && css.indexOf('box-shadow: var(--shadow-top)') >= 0, '顶部栏缺少层次阴影');
-  assert.ok(css.indexOf('.layout > .sidebar {') >= 0 && css.indexOf('box-shadow: var(--shadow-side)') >= 0, '侧栏缺少层次阴影');
+  // 侧栏列自身不再铺底色和阴影：左侧卡片直接浮在页面底色上，与助手区 / 全局设置区同构。
+  // 层次由卡片自带的 --shadow-card 提供；--shadow-side 仍由图标轨使用。
+  assert.ok(/\.sidebar \{[\s\S]*?background: transparent; box-shadow: none;/.test(css),
+    '侧栏列应透明无阴影，层次交给卡片');
+  assert.ok(css.indexOf('box-shadow: var(--shadow-side)') >= 0, '图标轨仍需保留层次阴影');
   assert.ok(css.indexOf('.assistant-chat-panel {') >= 0 && css.indexOf('box-shadow: var(--shadow-chat)') >= 0, '助手聊天区缺少视觉差异');
   assert.ok(css.indexOf('border-radius: var(--radius-lg)') >= 0, '缺少大圆角卡片样式');
   assert.ok(css.indexOf('.assistant-model-bar {') >= 0, '缺少底部模型状态区域样式');
@@ -624,7 +629,6 @@ t('模型额度错误不再误报为鉴权失败', () => {
   assert.ok(llm.indexOf('QUOTA_HINT_RE') >= 0, '应按错误体识别额度类错误');
   assert.ok(llm.indexOf('providerHint') >= 0, '应提取平台原始提示');
   assert.ok(llm.indexOf("new LlmError('AUTH_FAILED'") >= 0, '真正的鉴权错误仍应保留');
-  assert.ok(js.indexOf('额度不足 / 模型未开通') >= 0, '帮助文档应说明该场景');
 });
 
 t('空白卷开关已整体移除：空白作答一律按 0 分计并附提示', () => {
@@ -814,7 +818,6 @@ t('前端说明精简：常驻说明改触发式提示卡，帮助手册保留',
   assert.ok(jsNow.indexOf('function infoTipNode(text)') >= 0, '缺少动态提示节点构造函数');
   assert.ok(jsNow.indexOf('function setInfoTip(node, text)') >= 0, '缺少动态提示文案更新函数');
   assert.ok(jsNow.indexOf("'rule-hint'") < 0, '评分方式说明不应再常驻在题卡下方');
-  assert.ok(jsNow.indexOf('const HELP_HTML = `') >= 0, '帮助页完整参考手册被移除');
   assert.ok(css.indexOf('.info-tip {') >= 0 && css.indexOf('.ui-tip {') >= 0, '缺少统一提示卡样式');
 });
 
@@ -891,23 +894,6 @@ t('助手草稿：紧凑清单、二级编辑、题号可改与即时同步', ()
     '记忆建议未挂到上半区长期记忆面板');
 });
 
-t('说明与规范：默认折叠章节，只保留操作与排障信息', () => {
-  const jsNow = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  const start = jsNow.indexOf('const HELP_HTML = `');
-  assert.ok(start >= 0, '缺少 HELP_HTML');
-  const end = jsNow.indexOf('\n`;', start);
-  assert.ok(end > start, 'HELP_HTML 未正确闭合');
-  const help = jsNow.slice(start, end);
-  assert.ok(help.indexOf('<details class="help-section">') >= 0, '帮助页章节未折叠');
-  assert.ok(help.indexOf('<details open') < 0, '帮助页不应默认展开章节');
-  assert.ok(help.indexOf('<h2>') < 0, '折叠章节不应再使用平铺大标题');
-  ['墨迹剖面', '/chat/completions', '归一化坐标', 'JPEG 质量'].forEach((s) => {
-    assert.ok(help.indexOf(s) < 0, '帮助页不应出现实现细节：' + s);
-  });
-  ['快速上手', '答卷导入与 PDF', '答题区标注', '阅卷、提示与导出', '常见问题'].forEach((s) => {
-    assert.ok(help.indexOf(s) >= 0, '帮助页缺少操作章节：' + s);
-  });
-});
 
 t('题目行内编辑判分方式与分值，弹窗不再重复展示', () => {
   const htmlNow = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
@@ -944,7 +930,8 @@ t('布局再分配、主题色与字号分级', () => {
     '窄屏应把组摘要收起，而不是挤成两行');
 
   assert.ok(jsNow.indexOf('const ACCENT_PRESETS = [') >= 0, '缺少主题色预设表');
-  assert.ok((jsNow.match(/\{ key: '[a-z]+', label: '[^']+', hex: '#[0-9a-f]{6}' \}/g) || []).length === 7, '主题色预设应为 7 种');
+  assert.ok((jsNow.match(/\{ key: '[a-z]+', label: '[^']+', hex: '#[0-9a-f]{6}' \}/g) || []).length === 8,
+    '主题色预设应为 8 种（1.4 新增「罗兰紫」，默认仍是青绿）');
   ['function applyAccent()', 'function setAccent(value)', 'function accentPalette(value, dark)',
     'applyAccent();'].forEach((s) => {
     assert.ok(jsNow.indexOf(s) >= 0, '缺少主题色逻辑：' + s);
@@ -1419,7 +1406,7 @@ t('三页侧栏可折叠：每页独立、按钮无文字、hover 提示、状�
   toggleBlocks.forEach((b) => {
     assert.ok(b.indexOf('data-tip=') >= 0, '折叠按钮需有 hover 提示文案');
     assert.ok(b.indexOf('aria-label=') >= 0 && b.indexOf('aria-expanded=') >= 0, '折叠按钮需有无障碍状态');
-    assert.ok(/class="sidebar-toggle-label" aria-hidden="true"/.test(b), '竖栏需带 aria-hidden 的竖排面板名');
+    assert.ok(/class="sidebar-toggle-icon" aria-hidden="true"/.test(b), '折叠按钮需带 aria-hidden 的箭头');
     const inner = b.replace(/<span[^>]*>[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '').trim();
     assert.strictEqual(inner, '', '折叠按钮上不能有裸文字，文字只能包在 aria-hidden 图标/标签里');
   });
@@ -1447,8 +1434,6 @@ t('试卷批改运行区常驻：迁移到 tabs 上方且不再位于侧栏内',
   const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
   assert.ok(css.indexOf('.run-strip .wy-progress-ring-wrap { width: 36px; height: 36px;') >= 0,
     '常驻条中的进度环需缩小');
-  assert.ok(js.indexOf('阅卷按钮是状态机') >= 0 && js.indexOf('左上角按钮') < 0,
-    '帮助文案不应再写死按钮位置');
 });
 
 t('机读识别预览：表头与数据行同构 grid，长选项不挤错位', () => {
@@ -1927,7 +1912,9 @@ t('元数据优先 + 模板绑定：全体逻辑卡枚举、任务级锁定模�
     '需有模板绑定写入与读取函数');
   assert.ok(js.indexOf('本任务绑定模板 → 当前选择模板') >= 0,
     'regionsForGroup 需按本卡标注 → 绑定模板 → 当前模板取值');
-  assert.ok(html.indexOf('id="annoBindHint"') >= 0, '界面需显示本任务已绑定模板提示');
+  assert.ok(html.indexOf('id="annoBindHint"') >= 0, '界面需保留「选中模板 ≠ 本任务已绑定模板」的不一致警告位（1.7.1 起常态提示已移除）');
+  assert.ok(html.indexOf('<div class="notice warn" id="annoBindHint" hidden>') >= 0,
+    '模板绑定不一致警告必须是 warn 档且默认隐藏');
   assert.ok(js.indexOf('状态优先于 select 的旧值') >= 0,
     '模板下拉渲染需以状态为准，避免列表行切换被旧下拉值回退');
   const archive = fs.readFileSync(path.join(ROOT, 'public', 'task-archive.js'), 'utf8');
@@ -1988,10 +1975,12 @@ t('评阅情况检索与流程按钮醒目化：姓名筛选、识别题号状�
   assert.ok(cssNow.indexOf('#btnQidDetect {') >= 0 && cssNow.indexOf('background: var(--primary);') >= 0
     && cssNow.indexOf('#btnQidDetect.btn-quiet {') >= 0,
     '识别题号按钮需沿用主色醒目态，并保留完成态样式');
-  // 视觉分级：P0 实心+轻阴影，P1 浅底描边，弱化态不改布局
-  ['btn-step {', 'btn-quiet {', 'btn-next {', 'body.dark .btn-next {', '.btn:disabled.btn-next'].forEach((s) => {
+  // 视觉分级：P0 实心+内顶高光+光晕阴影，P1 浅底，弱化态不改布局
+  ['btn-step {', 'btn-quiet {', 'btn-next {', '.btn:disabled.btn-next'].forEach((s) => {
     assert.ok(cssNow.indexOf(s) >= 0, '缺少流程按钮样式：' + s);
   });
+  assert.ok(/\.btn-next \{[\s\S]*?box-shadow: var\(--glass-edge\), 0 10px 24px -10px var\(--accent-glow\);/.test(cssNow),
+    'P0 按钮需保留内顶高光 + 主题派生的光晕阴影（深浅色靠 --accent-glow 自适应，不再写死夜间色值）');
   ['id="btnRun"', 'id="btnQidApply"', 'id="btnImportExamConfirm"', 'id="btnPdfImportConfirm"'].forEach((id) => {
     const row = html.split('\n').find((line) => line.indexOf(id) >= 0) || '';
     assert.ok(row.indexOf('btn-next') >= 0, id + ' 应为 P0 醒目按钮');
@@ -2095,8 +2084,13 @@ t('快速阅卷工作区：六步白名单 + 软拦截 + system 放行 + 首屏�
   assert.ok(cssQuick.indexOf('body[data-quick-step="2"] .module[data-module="grading"]') >= 0,
     '第 2 步须跨模块显示 grading rules，而不是把用户跳到 grading');
   assert.ok(cssQuick.indexOf('body.quick-mode .app-rail') >= 0, '工作区内侧栏须隐藏');
-  // B6 禁止事项：不用 Electron 真全屏；不新增 setFullScreen
-  assert.ok(mainSrc.indexOf('setFullScreen') < 0, '禁止使用 win.setFullScreen 真全屏（B6）');
+  // B6 禁止事项：快速阅卷的全屏工作区不用 Electron 真全屏。
+  // 1.4.2 起菜单栏去掉，原「视图 › 全屏」菜单项的 F11 改由 bindShortcuts 承接，
+  // 行为与原来的 role: togglefullscreen 一致；这是窗口级功能，与快速阅卷工作区无关，
+  // 因此只允许这一处出现 setFullScreen。
+  const fsLines = mainSrc.split('\n').filter((l) => l.indexOf('setFullScreen') >= 0);
+  assert.ok(fsLines.length === 1 && fsLines[0].indexOf("'f11'") >= 0,
+    'setFullScreen 只允许出现在 F11 快捷键里，快速阅卷工作区不得使用真全屏（B6）');
   // B5：第 6 步复用常驻跑批条（run-strip 含 #btnRun 与 #runProgress）
   assert.ok(html.indexOf('id="runStrip"') >= 0 && html.indexOf('id="runProgress"') >= 0,
     '第 6 步须有常驻跑批进度区（复用 run-strip）');
@@ -2739,12 +2733,14 @@ t('左侧折叠面板与状态记忆齐备', () => {
     '自动对齐与每题分值默认收起');
   assert.ok(html.indexOf('id="omrAnswerKey" rows="3"') >= 0, '答案框压到 3 行');
   const cssText = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
-  assert.ok(cssText.indexOf('.omr-fold > summary') >= 0 && cssText.indexOf('.omr-side') >= 0
+  assert.ok(cssText.indexOf('.omr-group > summary::after') >= 0 && cssText.indexOf('.omr-side') >= 0
     && cssText.indexOf('calc(100vh - 150px)') >= 0,
-    '折叠样式与高度兜底齐备');
+    '折叠箭头样式与高度兜底齐备');
   assert.ok(js.indexOf('OMR_FOLDS_KEY') >= 0 && js.indexOf('function restoreOmrFolds()') >= 0
     && js.indexOf("addEventListener('toggle', saveOmrFolds)") >= 0,
     '折叠状态持久化与恢复齐备');
+  assert.ok(js.indexOf('.omr-group[data-omr-fold]') >= 0 && js.indexOf('.omr-fold[data-omr-fold]') < 0,
+    '折叠状态读写用的选择器与 DOM 类名一致');
 });
 
 console.log('\n[任务私有草稿作用域 1.1.4]');
@@ -2872,7 +2868,7 @@ t('识别选项两档与 family 归并标注齐备', () => {
     && html.indexOf('合并整题（统一为 16）') >= 0,
     '识别对话框两档选项与说明');
   assert.ok(pm.indexOf("subMode === 'merge'") >= 0
-    && qd.indexOf('buildQidDetectMessages({ imageDataUrl: dataUrl, subMode })') >= 0,
+    && qd.indexOf('buildQidDetectMessages({ imageDataUrl: dataUrl, subMode, ignoreRedInk })') >= 0,
     'prompt 按 subMode 分流');
   assert.ok(js.indexOf('function mergeSubQids(') >= 0
     && js.indexOf("qidDetectState.subMode === 'merge' ? mergeSubQids(qids) : qids") >= 0,
@@ -2925,21 +2921,30 @@ t('便签标题用短名且默认按标注区域识别', () => {
 });
 
 console.log('\n[侧栏折叠竖栏 + 首启引导 1.2.20]');
-t('每页一条带名字的常驻竖栏：无锚点、无角标、无悬停浮出，引导复用便利贴', () => {
+t('每页一枚贴住左卡右沿的抽屉把手：无锚点、无角标、无悬停浮出，引导复用便利贴', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
   assert.ok((html.match(/data-sidebar-toggle="/g) || []).length === 3, '恰好三页各一个折叠按钮');
-  assert.ok((html.match(/sidebar-toggle-label/g) || []).length === 3, '每页竖栏都带竖排面板名');
-  ['答题卡图像', '评分标准', '记忆 / 草稿'].forEach((name) => {
-    assert.ok(html.indexOf('>' + name + '</span>') >= 0, '竖栏缺少面板名：' + name);
+  // 把手收窄到 12px 后放不下 10px 竖排字，竖排面板名整条废弃；面板名改由 aria-label 承载
+  assert.ok(html.indexOf('sidebar-toggle-label') < 0 && css.indexOf('sidebar-toggle-label') < 0,
+    '竖排面板名应已删除');
+  ['答题卡图像', '题目与评分标准', '长期记忆与待应用结果'].forEach((name) => {
+    assert.ok(html.indexOf('aria-label="收起侧边栏（' + name + '）"') >= 0, '折叠按钮 aria-label 缺少面板名：' + name);
   });
   ['sidebar-rail-anchor', 'sidebar-rail-badge', 'sidebar-toggle-btn', 'rail-hover'].forEach((dead) => {
     assert.ok(html.indexOf(dead) < 0 && css.indexOf(dead) < 0 && js.indexOf(dead) < 0,
       '已废弃的 ' + dead + ' 不应残留在任何一处');
   });
-  assert.ok(css.indexOf('.side-collapsible { --side-w: 372px; --side-toggle-w: 32px; }') >= 0
+  assert.ok(css.indexOf('.side-collapsible { --side-w: 372px; --side-toggle-w: 14px; }') >= 0
     && css.indexOf('.side-collapsible.sidebar-collapsed { --side-w: 0px; }') >= 0,
-    '折叠只把侧栏宽度归零，32px 竖栏常驻');
-  assert.ok(css.indexOf('writing-mode: vertical-rl') >= 0, '面板名竖排显示');
+    '折叠只把侧栏宽度归零，14px 把手栏位常驻');
+  assert.ok(css.indexOf('.layout.side-collapsible .tab-pane { padding-left: 0; }') >= 0,
+    '右侧区域左内边距需归零，左卡右沿到右侧首个可见容器的空隙才等于 14px');
+  assert.ok(css.indexOf('width: 12px; height: 46px; border-radius: var(--radius-pill);') >= 0,
+    '把手应为 12×46 胶囊');
+  assert.ok(css.indexOf('position: relative; left: -6px;') >= 0,
+    '展开态把手应压在左卡右沿上 6px（卡内控件离右沿最少 10px，不会被遮）');
+  assert.ok(css.indexOf('.sidebar-collapsed .sidebar-toggle { left: 0; }') >= 0,
+    '收起态把手回到栏位左沿，即图标轨右沿');
   assert.ok(css.indexOf('.next-hint.sidebar-guide {') >= 0, '引导卡复用 .next-hint 外观（不透明卡片）');
   assert.ok(css.indexOf('.sidebar-guide.show') < 0, '不再需要自定义 .show 样式');
   const guide = (html.match(/<aside[^>]*id="sidebarGuide"[^>]*>/) || [''])[0];
@@ -3110,9 +3115,15 @@ t('前端接线：学段下拉、回填、六处请求体与开跑快照', () =>
   assert.ok(stageCount >= 6, '带 stage 的请求体不足：' + stageCount);
   assert.ok(/subject: state\.grading\.subject \|\| ''[,\s]*stage: state\.grading\.stage \|\| ''/.test(js),
     '请求体需成对带上学科与学段');
-  // 阅卷主链路的 payload（两处 grading 快照）
-  const runPayload = js.slice(js.indexOf('const payload = JSON.parse(JSON.stringify({'), js.indexOf('const payload = JSON.parse(JSON.stringify({') + 700);
-  assert.ok(runPayload.indexOf('subject:') >= 0 && runPayload.indexOf('stage:') >= 0, '阅卷公共请求体缺 subject/stage');
+  // 阅卷主链路：批改与校准的 grading 段自 A1 起共用 gradingSnapshot()，
+  // 所以契约查 builder 本体，并钉住「两处都走它」——手抄第二份正是当初漏掉 ignoreRedInk 的成因。
+  const snapStart = js.indexOf('function gradingSnapshot(');
+  assert.ok(snapStart >= 0, '缺少 gradingSnapshot()：判分载荷必须同源');
+  const snapBody = js.slice(snapStart, js.indexOf('async function runGrading('));
+  assert.ok(snapBody.indexOf('subject: state.grading.subject') >= 0 && snapBody.indexOf('stage: state.grading.stage') >= 0,
+    '阅卷公共请求体缺 subject/stage');
+  assert.strictEqual((js.match(/grading: gradingSnapshot\(/g) || []).length, 2,
+    '批改与校准两处 /api/analyze 载荷必须都走 gradingSnapshot()');
 });
 
 t('改学科/学段后给非阻断提醒，且不自动重算', () => {
@@ -3398,15 +3409,311 @@ t('界面细节工艺（1.3.4）：hidden 兜底、SVG 图标、等宽数字、�
   // ⑧ F：顶栏主次——状态读数最轻，模式入口最重
   assert.ok(/\.chip \{[\s\S]*?background: none; border: 1px solid transparent;/.test(css),
     '顶栏状态读数仍带胶囊边框与底色，和模式入口分不出主次');
-  assert.ok(css.indexOf('#btnQuickEnter { border-color: var(--border-strong)') >= 0
+  assert.ok(/#btnQuickEnter \{[^}]*font-weight: (500|var\(--fw-medium\))/.test(css)
     && html.indexOf('href="#i-quick"') >= 0, '快速阅卷入口没有加重视觉层级或图标');
   assert.ok(/\.chip\.chip-warn \{/.test(css) && /\.chip\.chip-bad \{/.test(css),
     '警示类 chip 必须保留醒目底色，不能跟着降成灰字');
-  // ⑨ G：衬线只允许出现在助手对话气泡一处
-  const serifBlocks = css.split('}').filter((b) => /font-family:[^;]*宋体/.test(b));
-  assert.ok(serifBlocks.length === 1 && /\.assistant-msg-text/.test(serifBlocks[0]),
-    '宋体族应只用于助手对话气泡，当前有 ' + serifBlocks.length + ' 处');
-  assert.ok(css.indexOf('字体规则（1.3.4 G') >= 0, '缺少「衬线只用于助手对话文本」的规则注释');
+  // ⑨ G（1.7.0 更新）：字体族规范——除等宽区域外，全程序不允许任何局部 font-family 覆盖
+  const serifBlocks = css.split('}').filter((b) => /font-family:[^;]*(宋体|NSimSun|SimSun|serif)/.test(b));
+  assert.ok(serifBlocks.length === 0,
+    '1.7.0 起衬线/宋体族应全部取消，当前仍有 ' + serifBlocks.length + ' 处');
+  assert.ok(css.indexOf('字体规则（1.7.0 更新') >= 0, '缺少「助手气泡改回 sans」的规则注释');
+  const famVals = [...css.matchAll(/font-family:\s*([^;]+)/g)].map((x) => x[1].trim());
+  const badFam = famVals.filter((v) => !/^var\(--font-sans\)$|^var\(--mono\)$|^var\(--font-mono\)$|^inherit$/.test(v));
+  assert.ok(badFam.length === 0, '存在未走字体族令牌的 font-family 覆盖：' + badFam.join(' | '));
+  assert.ok(css.indexOf('--font-sans:') >= 0 && css.indexOf('--font-mono:') >= 0 && css.indexOf('--fw-regular:') >= 0,
+    '缺少字体规范层令牌（--font-sans / --font-mono / --fw-*）');
+  const litSize = [...css.matchAll(/font-size:\s*([^;}]+)/g)].map((x) => x[1].trim())
+    .filter((v) => !/^var\(--fs-/.test(v) && !/^(inherit|smaller|larger)$/.test(v));
+  assert.ok(litSize.length === 0, '仍有硬编码字号，应全部走 --fs-* 令牌：' + litSize.join(' | '));
+  const litWeight = [...css.matchAll(/font-weight:\s*([^;}]+)/g)].map((x) => x[1].trim())
+    .filter((v) => !/^var\(--fw-/.test(v) && !/^inherit$/.test(v));
+  assert.ok(litWeight.length === 0, '仍有硬编码字重，应全部走 --fw-* 令牌：' + litWeight.join(' | '));
+  assert.ok(css.indexOf('-webkit-font-smoothing') < 0, '规范第 9 条：不允许 -webkit-font-smoothing');
+});
+
+console.log('\n[端口文件原子写（审计 B3）]');
+t('savePort 走原子写，半截 JSON 不会让 origin 漂移', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const at = main.indexOf('function savePort(');
+  assert.ok(at >= 0, '找不到 savePort');
+  const body = main.slice(at, main.indexOf('\n}', at) + 2);
+  assert.ok(body.indexOf('archive.atomicWriteJson(') >= 0,
+    '端口文件必须先写 .tmp 再 rename：写一半会让下次读到坏 JSON，于是换临时端口起服务，origin 一变 localStorage 全读不回');
+  assert.ok(!/fs\.writeFileSync\(portFile\(\)/.test(body), '不得再裸写端口文件');
+  const arch = fs.readFileSync(path.join(ROOT, 'electron', 'archive.js'), 'utf8');
+  assert.ok(/module\.exports\s*=\s*\{[\s\S]*atomicWriteJson/.test(arch), 'atomicWriteJson 需导出给主进程复用，避免两份实现');
+});
+
+console.log('\n[交互态令牌分层（C1）]');
+t('悬停与选中不再复用抬起卡渐变底色，两级不反转', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(/--state-bg:\s*color-mix\(in srgb, var\(--primary\) 10%, transparent\)/.test(css),
+    '亮色档缺 --state-bg');
+  assert.ok(/--state-bg:\s*color-mix\(in srgb, var\(--primary\) 18%, transparent\)/.test(css),
+    '暗色档缺 --state-bg');
+  assert.ok(/--state-bg-strong:/.test(css), '缺更重的 --state-bg-strong 档');
+  // 悬停态一律走状态令牌，不再用抬起卡渐变底色
+  const hoverStale = [...css.matchAll(/[^{}]*:hover[^{}]*\{[^}]*background:\s*var\(--primary-softer\)/g)];
+  assert.strictEqual(hoverStale.length, 0,
+    '仍有悬停态复用 --primary-softer：' + hoverStale.map((x) => x[0].trim().slice(0, 40)).join(' | '));
+  ['.btn:hover', '.module-tab:hover', '.sidebar-toggle:hover', '.win-btn:hover', '.tabs .tab:hover']
+    .forEach((sel) => {
+      const at = css.indexOf(sel);
+      assert.ok(at >= 0, '找不到规则 ' + sel);
+      const block = css.slice(at, css.indexOf('}', at));
+      assert.ok(block.indexOf('var(--state-bg)') >= 0, sel + ' 的悬停底色应走 --state-bg');
+    });
+  ['.task-row.active', '.gallery-file.active', '.rule-row-item.is-editing', '.pkg-option:has(input:checked)']
+    .forEach((sel) => {
+      const at = css.indexOf(sel);
+      assert.ok(at >= 0, '找不到规则 ' + sel);
+      const block = css.slice(at, css.indexOf('}', at) + 1);
+      assert.ok(block.indexOf('var(--state-bg)') >= 0, sel + ' 的选中底色应走 --state-bg');
+    });
+  // 同一个元素需要两级时，强档必须比弱档更重（不能再拿不透明的 --primary-soft 当强档）
+  ['.btn-step:hover', '.rule-group-row:hover', '.module-tab.active'].forEach((sel) => {
+    const at = css.indexOf(sel);
+    assert.ok(at >= 0, '找不到规则 ' + sel);
+    const block = css.slice(at, css.indexOf('}', at) + 1);
+    assert.ok(block.indexOf('var(--state-bg-strong)') >= 0,
+      sel + ' 是「比悬停更重」的一档，应走 --state-bg-strong');
+  });
+  // 抬起卡渐变仍用 --primary-softer（那是它的本来的语义），不许被顺手改掉
+  const grad = [...css.matchAll(/linear-gradient\(180deg, var\(--state-bg\)/g)];
+  assert.strictEqual(grad.length, 0, '渐变首色标必须留在 --primary-softer 上');
+});
+
+console.log('\n[桌面窗口显示兜底]');
+t('隐藏窗口必须能被唤醒，且首帧不来时强制显示', () => {
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  // 隐藏窗口占着单实例锁：second-instance 只做 restore()/focus() 救不回隐藏窗口
+  const second = mainSrc.slice(mainSrc.indexOf("app.on('second-instance'"), mainSrc.indexOf('app.whenReady()'));
+  assert.ok(second.indexOf('mainWindow.show()') >= 0,
+    'second-instance 必须在窗口不可见时显式 show()，否则点图标永远没反应');
+  assert.ok(second.indexOf('isVisible()') >= 0, 'show() 前需判断窗口是否已可见');
+  // 首帧兜底
+  assert.ok(mainSrc.indexOf('SHOW_FALLBACK_MS') >= 0 && mainSrc.indexOf("showMainWindow('timeout')") >= 0,
+    'ready-to-show 不触发时必须有超时强制显示兜底');
+  assert.ok(mainSrc.indexOf("showMainWindow('ready-to-show')") >= 0, '正常路径仍由 ready-to-show 显示');
+  assert.ok(mainSrc.indexOf('applyZoomToWindow(); mainWindow.show()') >= 0,
+    '缩放必须在 show() 之前应用，避免首帧挤压再跳变');
+  // 显示只做一次：窗口关闭后复位，避免最小化的窗口被兜底定时器再次拉起
+  assert.ok(/function showMainWindow\(why\) \{\s*if \(windowShown \|\| !mainWindow \|\| mainWindow\.isDestroyed\(\)\) return;/.test(mainSrc),
+    'showMainWindow 必须幂等（windowShown 守卫）');
+  assert.ok(mainSrc.indexOf('clearTimeout(showFallback); mainWindow = null; windowShown = false;') >= 0,
+    '窗口关闭时需清掉兜底定时器并复位标志');
+  // 键盘焦点自愈（1.7.12）：原生确认框之后输入框打不了字，只能靠最小化恢复
+  assert.ok(/function giveWebFocus\(\)[\s\S]{0,200}mainWindow\.webContents\.focus\(\)/.test(mainSrc),
+    '窗口重新拿到焦点时必须把焦点补交给 webContents');
+  assert.ok(mainSrc.indexOf("mainWindow.on('blur'") >= 0 && mainSrc.indexOf('needsFocusFix = true') >= 0,
+    '需记账「非程序性失焦」，回到前台才做复位');
+  assert.ok(mainSrc.indexOf('window:focus-fix') >= 0 && /mainWindow\.blur\(\);[\s\S]{0,200}mainWindow\.focus\(\);[\s\S]{0,120}giveWebFocus\(\);/.test(mainSrc),
+    'Windows 上需做一次 blur→focus 复位（社区验证过的做法）');
+  assert.ok(mainSrc.indexOf('programmaticFocus = true') >= 0 && mainSrc.indexOf('if (!programmaticFocus) needsFocusFix = true') >= 0,
+    '自己触发的 blur/focus 不能再次记账，否则可能自激循环');
+  assert.ok(mainSrc.indexOf("mainWindow.on('restore', giveWebFocus)") >= 0 && mainSrc.indexOf("mainWindow.on('show', giveWebFocus)") >= 0,
+    '从任务栏恢复 / 重新显示时同样要补交焦点');
+  const dirAt = mainSrc.indexOf("ipcMain.handle('wenyan-report:choose-dir'");
+  const dirPick = mainSrc.slice(dirAt, mainSrc.indexOf('r.filePaths[0]', dirAt));
+  assert.ok(dirPick.indexOf('giveWebFocus()') >= 0, '选完目录的原生对话框关掉后要收回焦点');
+
+  // 启动日志：复现时能看出卡在哪一步
+  ['main:start', 'server:ready', 'window:created', 'web:did-finish-load', 'web:render-process-gone', 'startup.log']
+    .forEach((s) => { assert.ok(mainSrc.indexOf(s) >= 0, '启动日志缺少阶段：' + s); });
+});
+
+console.log('\n[人工判分（与 AI 阅卷互斥）]');
+t('人工判分：判分方式即开关，题不进载荷，人工阅卷窗口逐份给分', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  ['btnQmarkOpen', 'qmarkModal', 'qmarkQids', 'qmarkBody', 'btnQmarkClose'].forEach((id) => {
+    assert.ok(html.indexOf('id="' + id + '"') >= 0, 'index.html 缺少 #' + id);
+  });
+  // 入口放在常驻阅卷条上（阅卷动作的延续），不在评分结果页签的导出按钮堆里
+  const strip = html.slice(html.indexOf('id="runStrip"'), html.indexOf('id="runProgress"'));
+  assert.ok(strip.indexOf('id="btnQmarkOpen"') >= 0, '「人工阅卷」入口应在常驻阅卷条 #runStrip 内');
+  assert.strictEqual((html.match(/id="btnQmarkOpen"/g) || []).length, 1, '入口按钮只能有一个');
+  assert.ok(html.indexOf('<button class="btn btn-primary btn-sm" id="btnQmarkOpen" hidden') >= 0, '入口默认隐藏');
+  assert.ok(js.indexOf("$('#btnQmarkOpen')") >= 0 && js.indexOf('openQmark(') >= 0, '入口按钮需绑定 openQmark');
+  assert.ok(js.indexOf("$('#btnQmarkClose')") >= 0 && js.indexOf('closeQmark()') >= 0, '关闭按钮需绑定 closeQmark');
+  assert.ok(js.indexOf('bindQmarkKeys();') >= 0, '需绑定 Esc / 回车快捷键');
+
+  // 互斥的唯一开关是判分方式 = manual：不另设第二个字段
+  assert.ok(js.indexOf('q.judge') < 0, '判分方式已承载「谁判」，不应再引入 judge 字段');
+  assert.ok(/function isManualType\(q\)[^\n]*normalizeQuestionType\(q\.type\) === 'manual'/.test(js),
+    'isManualType 需按归一化后的判分方式判定');
+
+  // 载荷出口：人工判分的题整题不进，识别与判分都不给模型
+  const snap = js.slice(js.indexOf('function gradingSnapshot('), js.indexOf('async function runGrading('));
+  assert.ok(snap.indexOf('questions: aiQuestions(),') >= 0, 'gradingSnapshot 需用 aiQuestions() 过滤人工判分的题');
+  const aq = js.slice(js.indexOf('function aiQuestions('), js.indexOf('function isManualQid('));
+  assert.ok(aq.indexOf('!isManualType(q)') >= 0, 'aiQuestions 需剔除人工判分题');
+  assert.ok(js.indexOf('if (!aiQuestions().length) {') >= 0, '全部题目都是人工判分时，runGrading 需跳过模型调用');
+  // 试判校准同样只挑 AI 判分的题
+  assert.ok(js.indexOf("x.q && x.q.type === 'ai'") >= 0, '校准题单需只取 AI 智能判分的题');
+
+  // 补行：人工题与没判到的题都进表，pending / ungraded 标记区分两种口径
+  const synth = js.slice(js.indexOf('function synthesizedRows('), js.indexOf('/* ------------------------- 人工阅卷'));
+  assert.ok(synth.indexOf('row.manual = true; row.pending = !saved') >= 0, '人工题需带 manual / pending 标记');
+  assert.ok(synth.indexOf('row.ungraded = true') >= 0, '没判到的题需带 ungraded 标记');
+  assert.ok(synth.indexOf('manualScoreOf(group, key)') >= 0, '补行要读老师已给的分（与「改分」共用存储）');
+  const comb = js.slice(js.indexOf('function combinedResults('), js.indexOf('function scoreSummary('));
+  ['!isManualQid(r.qid)', 'synthesizedRows(group, res)', 'questionIndexOfQid(row.qid)'].forEach((s) => {
+    assert.ok(comb.indexOf(s) >= 0, 'combinedResults 缺少 ' + s);
+  });
+  assert.ok(comb.indexOf('if (!res) return obj.concat(subj);') >= 0, '整卷没跑过 AI 判分时不补行，避免把未判分卷当成有成绩');
+
+  // 存储与「改分」共用同一 qid 键，走既有校正通道：总分、统计、导出自动跟随
+  const save = js.slice(js.indexOf('function qmarkSave('), js.indexOf('/** 「人工阅卷」入口按钮'));
+  ['corr[String(qid)]', 'correctionsFor(group)', 'saveSettings()', 'renderScores()', 'renderStats()'].forEach((s) => {
+    assert.ok(save.indexOf(s) >= 0, 'qmarkSave 缺少 ' + s);
+  });
+  assert.ok(js.indexOf("'man:'") < 0, '人工分不再单独命名空间，避免与「改分」存两份');
+
+  // 给分窗口：裁图 + 分值按钮 + 输入框；没有 AI 初判，也没有还原
+  const crops = js.slice(js.indexOf('async function qmarkCrops('), js.indexOf('async function qmarkPageDataUrl('));
+  ['regionsForGroup(group)', 'questionRegions', 'cropSourceCanvas(file)', 'cropFromCanvas'].forEach((s) => {
+    assert.ok(crops.indexOf(s) >= 0, 'qmarkCrops 缺少 ' + s);
+  });
+  assert.ok(js.indexOf('const token = ++st.token;') >= 0 && js.indexOf('if (token !== st.token || !st.open) return;') >= 0,
+    '切题 / 切份后必须丢弃过期的裁图结果');
+  const win = js.slice(js.indexOf('function openQmark('), js.indexOf('function bindQmarkKeys('));
+  assert.ok(win.indexOf('qmark-ai') < 0, '人工判分的题没有 AI 初判可对照，窗口里不该出现 AI 块');
+  assert.ok(js.indexOf('qmarkAiRow') < 0 && js.indexOf('qmarkRevert') < 0 && js.indexOf('还原 AI 分') < 0,
+    '互斥模式不该残留 AI 初判 / 还原入口');
+  assert.ok(win.indexOf("if (raw === '')") >= 0, '空着不能算给分：漏给与给 0 分必须区分');
+  assert.ok(win.indexOf('qmarkSave(group, st.qid, score, qmarkStatusFor(score, points), note.value)') >= 0,
+    '判定状态需由分数自动推出');
+  assert.ok(js.indexOf('openQmark(r.qid, group.id)') >= 0, '评分结果的「去给分」需能直接跳到那一份');
+  assert.ok(/if \(r\.manual\) \{[\s\S]{0,400}else \{[\s\S]{0,400}改分/.test(js), '人工判分的行走「去给分」，不给改分');
+  assert.ok(/edited: true,[\s\S]{0,600}needsAttention: false,/.test(js), 'AI 并行改分后需清掉 needsAttention');
+  assert.ok(js.indexOf("r.pending ? '待人工给分'") >= 0, '没给分的人工题要标「待人工给分」，不算复核提示');
+
+  // 样式：新增的都在，删掉的 AI 初判块不留尸体
+  ['.qmark-main', '.qmark-crops', '.qmark-state', '.qmark-score-btn', '.stats-pending-note'].forEach((s) => {
+    assert.ok(css.indexOf(s) >= 0, 'styles.css 缺少 ' + s);
+  });
+  assert.ok(css.indexOf('.qmark-ai') < 0, '已废弃的 .qmark-ai 样式应删除');
+});
+
+console.log('\n[人工阅卷窗口：回评 · 速给 · 看答案]');
+t('回评面板、点分即提交开关、答案浮层、缩放延续、数字键给分、断点续评', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const win = js.slice(js.indexOf('function renderQmark()'), js.indexOf('function bindQmarkKeys('));
+
+  // 回评：一颗开关 + 三档筛选 + 姓名分数条目，点条目跳回那一份
+  assert.ok(win.indexOf("st.panel === 'jump'") >= 0, '缺少「回评」面板开关');
+  assert.ok(win.indexOf("'qmark-jump'") >= 0 && win.indexOf("'qmark-jump-list'") >= 0, '回评面板结构不完整');
+  ['待给分 ', '已给分 ', '全部 '].forEach((s) => assert.ok(win.indexOf(s) >= 0, '回评筛选缺少：' + s));
+  assert.ok(win.indexOf("'qmark-jump-item'") >= 0 && win.indexOf("'待给分'") >= 0, '回评条目要显示姓名与分数/待给分');
+  assert.ok(win.indexOf("if (st.jump === 'all') items = items.filter((x) => !x.s)") >= 0, '「全部」需把未给分的排在前面');
+
+  // 点分数就提交并跳下一份：默认关，只活在本次窗口
+  assert.ok(/qmark: \{[^\n]*\n?[^\n]*quick: false/.test(js) || js.indexOf('quick: false') >= 0, '「点分即提交」需默认关闭');
+  assert.ok(win.indexOf('qc.checked = !!st.quick') >= 0, '开关要还原当前状态');
+  assert.ok(win.indexOf('if (st.quick) save(true);') >= 0, '开启时点分值按钮要直接提交并跳下一份');
+
+  // 看答案浮层：标准答案 + 评分细则，贴在作答图上，不挤常驻版面
+  assert.ok(win.indexOf("'qmark-ans'") >= 0 && win.indexOf('qmark-ans-text') >= 0, '缺少「看答案」浮层');
+  assert.ok(win.indexOf("'标准答案'") >= 0 && win.indexOf("'评分细则'") >= 0, '浮层需同时给标准答案与评分细则');
+  assert.ok(win.indexOf('rubricTextOf(qCfg)') >= 0, '细则要复用题目配置，不能另抄一份');
+  assert.ok(win.indexOf("'qmark-stage-wrap'") >= 0, '浮层需挂在裁图容器上，避免被裁图刷新冲掉');
+
+  // 切份保留放大倍率（只复位平移）；换题才重置
+  assert.strictEqual((win.match(/st\.zoom = 1/g) || []).length, 2,
+    '窗口内只应有两处重置缩放（换题 + 「实际」按钮），实测 ' + (win.match(/st\.zoom = 1/g) || []).length + ' 处');
+  assert.ok(win.indexOf('st.idx = i; st.tx = 0; st.ty = 0;') >= 0, '切份需保留倍率、只复位平移');
+
+  // 数字键直接给分
+  assert.ok(win.indexOf('st.digit = (d) =>') >= 0 && win.indexOf('st.back = () =>') >= 0, '缺少数字键给分的入口');
+  const keys = js.slice(js.indexOf('function bindQmarkKeys()'), js.indexOf('/* ------------------------- 统计'));
+  assert.ok(keys.indexOf('/^[0-9]$/.test(e.key) && !typing') >= 0, '焦点不在输入框时数字键要能直接给分');
+  assert.ok(keys.indexOf("if (st.panel) { st.panel = ''; renderQmark(); return; }") >= 0, 'Esc 要先收浮层再关窗');
+
+  // 断点续评：只记落点，不进成绩；读回时清洗
+  assert.ok(js.indexOf('function qmarkStartIdx(') >= 0 && js.indexOf('function rememberQmark(') >= 0, '缺少断点续评定位');
+  assert.ok(js.indexOf('qmarkResume: state.qmarkResume && state.qmarkResume.key') >= 0, 'saveSettings 需带出续评落点');
+  assert.ok(js.indexOf('saved.qmarkResume') >= 0 && js.indexOf('clipText(qr.key, 200)') >= 0, 'loadSettings 需清洗续评落点');
+  assert.ok(/state\.qmarkResume = \(qr && typeof qr === 'object'[\s\S]{0,180}: null;/.test(js),
+    '脏落点要丢掉，而不是跳到一个不存在的卡上');
+
+  // 样式：新增的都在，且只用现有令牌
+  ['.qmark-stage-wrap', '.qmark-jump', '.qmark-jump-item', '.qmark-jump-list', '.qmark-ans', '.qmark-ans-text'].forEach((s) => {
+    assert.ok(css.indexOf(s) >= 0, 'styles.css 缺少 ' + s);
+  });
+  ['.qmark-jump', '.qmark-ans'].forEach((sel) => {
+    const rule = css.slice(css.indexOf(sel), css.indexOf('\n', css.indexOf(sel) + 1));
+    assert.ok(!/#[0-9a-fA-F]{3,6}/.test(rule.replace(/background: #fff/g, '')), sel + ' 不应写死颜色');
+  });
+});
+
+console.log('\n[参考答案图取图：上传 · 截图 · 粘贴 · 拖拽（1.7.13）]');
+t('四个入口只有一个上限出口，截图只取一次且不会误填旧图', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const preload = fs.readFileSync(path.join(ROOT, 'electron', 'preload.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+
+  // ① 单一出口：四个入口都只能调 applyRefImage()，上限判断不许在入口里重复一遍
+  assert.strictEqual((js.match(/applyRefImage\(/g) || []).length, 5,
+    'applyRefImage 应为「1 处定义 + 4 个入口」，实测 ' + (js.match(/applyRefImage\(/g) || []).length);
+  ['applyRefImage(f, \'参考答案图已保存\')', 'applyRefImage(r.dataUrl, \'已取用刚截的图\')',
+    'applyRefImage(f, \'已粘贴参考答案图\')', 'applyRefImage(f, \'已拖入参考答案图\')'].forEach((s) => {
+    assert.ok(js.indexOf(s) >= 0, '缺少取图入口：' + s);
+  });
+  assert.strictEqual((js.match(/REF_IMAGE_TOTAL_MAX_BYTES/g) || []).length, 2,
+    '全卷上限常量只允许「声明 + applyRefImage 内一处判断」，实测 ' + (js.match(/REF_IMAGE_TOTAL_MAX_BYTES/g) || []).length);
+  assert.strictEqual((js.match(/compressRefImage\(/g) || []).length, 2,
+    '压缩只能经 compressRefImage 一处出口（定义 + applyRefImage 调用）');
+
+  // ② 截图走系统选区：主进程只最小化 + 唤起协议，且失败要把窗口收回并给替代路径
+  assert.ok(main.indexOf("ipcMain.handle('wenyan-capture:snip'") >= 0, '主进程缺少截图通道');
+  assert.ok(main.indexOf('shell.openExternal(\'ms-screenclip:\')') >= 0, '要唤起 Windows 截图协议，而不是自建选区层');
+  assert.ok(main.indexOf('mainWindow.minimize()') >= 0, '唤起截图前必须先把主窗藏起来');
+  assert.ok(/catch \(err\) \{[\s\S]{0,160}mainWindow\.restore\(\); mainWindow\.focus\(\); giveWebFocus\(\);/.test(main),
+    '唤起失败要恢复窗口并把键盘焦点收回来（见 1.7.12 焦点自愈）');
+  assert.ok(preload.indexOf("snip: () => call('wenyan-capture:snip')") >= 0, 'preload 未桥接截图通道');
+  assert.ok(js.indexOf('if (refImageSnipReady()) {') >= 0, '浏览器版没有主进程，「截图」按钮要整颗不出现');
+  assert.ok(js.indexOf('REF_SNIP_FALLBACK') >= 0 && js.indexOf('Win+Shift+S') >= 0, '唤不起时要给出可执行的替代路径');
+
+  // ③ 只读图像、只取一次、且必须换新图才填：宁可不填也不误填
+  assert.ok(main.indexOf('clipboard.readImage()') >= 0, '剪贴板只读图像');
+  assert.ok(main.indexOf('clipboard.readText') < 0, '不许读剪贴板文字');
+  assert.ok(main.indexOf('crypto.createHash') >= 0, '要带指纹，供渲染端判断是不是刚截的那张');
+  const consume = js.slice(js.indexOf('async function consumeSnipImage()'), js.indexOf('/** 从粘贴/拖拽事件里挑出第一张图片'));
+  assert.ok(consume.indexOf('refSnipWatch = null;') < consume.indexOf('await window.WenyanCapture.clipboardImage'),
+    '取图入口必须先关掉，避免一次回焦兑现两次');
+  assert.ok(consume.indexOf('if (seen.hash && r.hash === seen.hash) return;') >= 0, '剪贴板没换新图时要静默不动，不能覆盖已挂的图');
+  assert.ok(consume.indexOf('REF_SNIP_TTL_MS') >= 0, '点过截图太久没回来要过期，不能哪天突然填进去');
+  assert.ok(consume.indexOf('if (!refImageEditorOpen()) return;') >= 0, '弹窗已关掉就不该再动数据');
+  assert.ok(consume.indexOf('没拿到图，也可以在这个窗口直接 Ctrl+V') >= 0, '取不到图只提示，不清空已挂的图');
+
+  // ④ 粘贴不抢文字：弹窗没开、焦点在输入框、剪贴板没图片，三种情况一律放行
+  const paste = js.slice(js.indexOf("document.addEventListener('paste'"), js.indexOf("window.addEventListener('focus'"));
+  assert.ok(paste.indexOf('if (!refImageEditorOpen()) return;') >= 0, '粘贴只在「编辑题目」弹窗打开时接管');
+  assert.ok(paste.indexOf("a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable") >= 0,
+    '焦点在题干/细则等文字框时 Ctrl+V 要照常粘文字');
+  assert.ok(paste.indexOf('if (!f) return;') >= 0 && paste.indexOf('e.preventDefault();') > paste.indexOf('if (!f) return;'),
+    '剪贴板里没有图片时不许 preventDefault');
+  assert.ok(js.indexOf("if (it.kind === 'file' && /^image\\//i.test(it.type || '')) return it.getAsFile();") >= 0,
+    '粘贴/拖拽要先确认是图片（DataTransferItemList 不是可迭代对象，用下标遍历）');
+
+  // ⑤ 上限不放宽，改成把「别截整屏」说在前面
+  assert.ok(js.indexOf('只框答案图那一小块，别截整屏') >= 0, '超限提示要指明只框答案图区域');
+  assert.ok(js.indexOf('q-editor-ref-hint') >= 0 && js.indexOf('单张压缩后上限 400KB') >= 0, '入口就要写明单张上限');
+  assert.strictEqual((js.match(/REF_IMAGE_MAX_BYTES = 400 \* 1024/g) || []).length, 1, '单张上限仍是一处定义');
+
+  // ⑥ 样式齐备且只用令牌
+  ['.q-editor-ref-label', '.q-editor-ref-btns', '.q-editor-ref-file', '.q-editor-ref-hint', '.q-editor-ref.drop'].forEach((s) => {
+    assert.ok(css.indexOf(s) >= 0, 'styles.css 缺少 ' + s);
+  });
+  const refRules = css.slice(css.indexOf('.q-editor-ref {'), css.indexOf('.q-editor-ref-cur'));
+  assert.ok(!/#[0-9a-fA-F]{3,6}/.test(refRules), '参考答案图区块不应写死颜色');
+  // 醒目化（1.7.13）：ghost 只剩文字，用户看不到这是两个能点的按钮
+  assert.ok(/\.q-editor-ref \{[^}]*border: 1px dashed var\(--border\)/.test(css),
+    '整块要常驻可见虚线框，提示这里能放图/拖图');
+  assert.ok(/\.q-editor-ref-btns \.btn \{[^}]*border: 1px solid var\(--border-strong\)/.test(css)
+    && /\.q-editor-ref-btns \.btn:hover \{[^}]*border-color: var\(--primary\)/.test(css),
+    '「上传文件 / 截图」要有描边并在 hover 时转主色');
 });
 
 console.log('\n通过 ' + passed + ' 项，失败 ' + failed + ' 项\n');

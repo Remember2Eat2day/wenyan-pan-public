@@ -32,6 +32,11 @@ vendor/align/build-tmp/
 # 测试运行产物（浏览器 profile、截图、生成的大 PDF）
 test/.archive-profile/
 test/.ui-shots/
+# ocr-region-live-check 现场生成的识别图片夹具，跑完可删
+vendor-tmp/
 test/.large-pdf-*.pdf
 test/public-test-*.pdf
 public/__large-test-*.pdf
+# 这两个 fixture 由套件运行时自动重建，v1.2.13 初始快照误纳入版本控制，现 untrack
+test/.archive-fixture.pdf
+test/.pdf-fixture-4p.pdf

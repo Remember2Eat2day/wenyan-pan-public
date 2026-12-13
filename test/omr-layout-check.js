@@ -64,7 +64,7 @@ function check(name, ok, detail) {
     localStorage.removeItem('answer-sheet-grader.omr-folds');
     switchModule('intake'); applyPane('intake', 'omr');
     var m = {};
-    document.querySelectorAll('.omr-fold[data-omr-fold]').forEach(function(d){ m[d.dataset.omrFold] = d.open; });
+    document.querySelectorAll('.omr-group[data-omr-fold]').forEach(function(d){ m[d.dataset.omrFold] = d.open; });
     var ta = document.getElementById('omrAnswerKey');
     return JSON.stringify({ folds: m, rows: ta.rows, sideScroll: document.querySelector('.omr-side').scrollHeight,
       sideClient: document.querySelector('.omr-side').clientHeight });
@@ -77,7 +77,7 @@ function check(name, ok, detail) {
   await c.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   const fit = JSON.parse(await c.eval(`(function(){
     var side = document.querySelector('.omr-side');
-    var answers = document.querySelector('.omr-fold[data-omr-fold="answers"]');
+    var answers = document.querySelector('.omr-group[data-omr-fold="answers"]');
     var r = answers.getBoundingClientRect();
     return JSON.stringify({ sideScroll: side.scrollHeight, sideClient: side.clientHeight,
       answersBottom: Math.round(r.bottom), vh: window.innerHeight });
@@ -88,8 +88,8 @@ function check(name, ok, detail) {
 
   console.log('\n[折叠状态记忆]');
   await c.eval(`(function(){
-    document.querySelector('.omr-fold[data-omr-fold="align"]').open = true;
-    document.querySelector('.omr-fold[data-omr-fold="answers"]').open = false;
+    document.querySelector('.omr-group[data-omr-fold="align"]').open = true;
+    document.querySelector('.omr-group[data-omr-fold="answers"]').open = false;
     return true;
   })()`);
   await new Promise(r => setTimeout(r, 120)); // toggle 事件异步派发，等它落盘
@@ -100,12 +100,12 @@ function check(name, ok, detail) {
   check('折叠切换写入 localStorage', mem.storedAlign === true && mem.storedAnswers === false, mem);
   const restored = JSON.parse(await c.eval(`(function(){
     // 模拟重进页签：先改回默认，再 renderOmr 恢复
-    document.querySelector('.omr-fold[data-omr-fold="align"]').open = false;
-    document.querySelector('.omr-fold[data-omr-fold="answers"]').open = true;
+    document.querySelector('.omr-group[data-omr-fold="align"]').open = false;
+    document.querySelector('.omr-group[data-omr-fold="answers"]').open = true;
     renderOmr();
     return JSON.stringify({
-      align: document.querySelector('.omr-fold[data-omr-fold="align"]').open,
-      answers: document.querySelector('.omr-fold[data-omr-fold="answers"]').open
+      align: document.querySelector('.omr-group[data-omr-fold="align"]').open,
+      answers: document.querySelector('.omr-group[data-omr-fold="answers"]').open
     });
   })()`));
   check('重进页签恢复上次折叠状态', restored.align === true && restored.answers === false, restored);

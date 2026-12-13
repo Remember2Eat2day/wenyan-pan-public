@@ -23,23 +23,35 @@ function ensureFixtures() {
   if (fs.existsSync(FIX)) return JSON.parse(fs.readFileSync(FIX, 'utf8'));
   const tmp = path.join(__dirname, '..', 'vendor-tmp');
   fs.mkdirSync(tmp, { recursive: true });
-  execSync(`python -c "` +
-    "from PIL import Image, ImageDraw, ImageFont; import base64, json; " +
-    "f = ImageFont.truetype('C:/Windows/Fonts/simsun.ttc', 30); " +
-    "def card(t, p):\n" +
-    "    img = Image.new('RGB', (560, 120), 'white'); " +
-    "    ImageDraw.Draw(img).text((20, 40), t, font=f, fill='black'); img.save(p)\n" +
-    "card('线粒体', '" + tmp.replace(/\\\\/g, '/') + "/region-17.png'); " +
-    "card('二氧化碳', '" + tmp.replace(/\\\\/g, '/') + "/region-18.png'); " +
-    "img = Image.new('RGB', (400, 80), 'white'); " +
-    "ImageDraw.Draw(img).text((10, 25), '姓名：张三  考号：2024001', font=ImageFont.truetype('C:/Windows/Fonts/simsun.ttc', 24), fill='black'); " +
-    "img.save('" + tmp.replace(/\\\\/g, '/') + "/identity.png'); " +
-    "du = lambda p: 'data:image/png;base64,' + base64.b64encode(open(p,'rb').read()).decode(); " +
-    "json.dump({'r17': du('" + tmp.replace(/\\\\/g, '/') + "/region-17.png'), " +
-    "'r18': du('" + tmp.replace(/\\\\/g, '/') + "/region-18.png'), " +
-    "'id': du('" + tmp.replace(/\\\\/g, '/') + "/identity.png')}, " +
-    "open('" + tmp.replace(/\\\\/g, '/') + "/fixtures.json','w'))" +
-    `"`);
+  // 多行 python 不能塞进 `python -c "…"`：execSync 在 Windows 走 cmd.exe，命令行遇到换行
+  // 就截断，python 实际只收到第一行，`;` 后面跟 def 直接 SyntaxError——所以这个套件
+  // 从写下起就没跑过（2026-12-11 发现）。改成落一个临时 .py 再执行。
+  const T = tmp.split(path.sep).join('/');
+  // 原来的 tmp.replace(/\\\\/g, '/') 匹配的是「连续两个反斜杠」，Windows 路径只有一个，
+  // 等于没替换，python 字符串里留下 \w \v 这类非法转义。这里按分隔符正经转斜杠。
+  const py = [
+    "from PIL import Image, ImageDraw, ImageFont",
+    "import base64, json",
+    "f = ImageFont.truetype('C:/Windows/Fonts/simsun.ttc', 30)",
+    "def card(t, p):",
+    "    img = Image.new('RGB', (560, 120), 'white')",
+    "    ImageDraw.Draw(img).text((20, 40), t, font=f, fill='black')",
+    "    img.save(p)",
+    "card('线粒体', '" + T + "/region-17.png')",
+    "card('二氧化碳', '" + T + "/region-18.png')",
+    "img = Image.new('RGB', (400, 80), 'white')",
+    "ImageDraw.Draw(img).text((10, 25), '姓名：张三  考号：2024001', font=ImageFont.truetype('C:/Windows/Fonts/simsun.ttc', 24), fill='black')",
+    "img.save('" + T + "/identity.png')",
+    "def du(p):",
+    "    return 'data:image/png;base64,' + base64.b64encode(open(p, 'rb').read()).decode()",
+    "json.dump({'r17': du('" + T + "/region-17.png'),",
+    "           'r18': du('" + T + "/region-18.png'),",
+    "           'id': du('" + T + "/identity.png')},",
+    "          open('" + T + "/fixtures.json', 'w'))"
+  ].join('\n');
+  const pyFile = path.join(tmp, 'make-fixtures.py');
+  fs.writeFileSync(pyFile, py, 'utf8');
+  execSync('python "' + pyFile + '"', { stdio: 'pipe' });
   return JSON.parse(fs.readFileSync(FIX, 'utf8'));
 }
 

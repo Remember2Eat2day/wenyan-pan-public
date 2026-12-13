@@ -6,7 +6,7 @@
  * 自动测试连接 / 刷新后恢复 / 指纹与任务快照只记不敏感三项。
  *
  *   node server.js --port 5207
- *   msedge --headless=new --remote-debugging-port=9344 --user-data-dir=%TEMP%\asg-130 http://127.0.0.1:5207/
+ *   msedge --headless=new --remote-debugging-port=9344 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-130 http://127.0.0.1:5207/
  *   CDP_PORT=9344 APP_URL=http://127.0.0.1:5207/ node test/channel-profile-check.js
  */
 const http = require('http');

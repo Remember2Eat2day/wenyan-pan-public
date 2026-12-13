@@ -4,7 +4,7 @@
  * 三页侧栏折叠的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5198
- *   msedge --headless=new --remote-debugging-port=9338 --user-data-dir=%TEMP%\asg-sidebar-profile http://127.0.0.1:5198/
+ *   msedge --headless=new --remote-debugging-port=9338 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-sidebar-profile http://127.0.0.1:5198/
  *   CDP_PORT=9338 APP_URL=http://127.0.0.1:5198/ node test/sidebar-collapse-check.js
  */
 const CDP_PORT = Number(process.env.CDP_PORT || 9338);
@@ -85,6 +85,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     };
   })()`);
 
+  // 折叠是 200ms 的 width / transform 过渡。固定 sleep 会读到半途状态（宽度还没归零、
+  // 图标仍在 0°）造成假红；只等 rAF 也不行——无头模式里 rAF 能成串触发，不保证真实时间
+  // 流逝，两次读数都停在起始值会被误判成"已稳定"。所以每轮既推进两帧、又留真实间隔，
+  // 并且至少采满 4 轮才允许判定稳定。
+  const frames = () => cdp.eval(`new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(function(){r(true);});});})`);
+  const settle = async (scope) => {
+    let prev = null;
+    for (let i = 0; i < 40; i++) {
+      await frames();
+      const s = await snap(scope);
+      if (i >= 3 && prev && s.sideW === prev.sideW && s.workW === prev.workW && s.iconTransform === prev.iconTransform) return s;
+      prev = s;
+      await sleep(60);
+    }
+    return prev;
+  };
+
   const clickToggle = (scope) => cdp.eval(`(function(){
     document.querySelector('.sidebar-toggle[data-sidebar-toggle="${scope}"]').click();
     return true;
@@ -114,21 +131,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await switchTo(scope === 'grading' ? 'grading' : (scope === 'intake' ? 'intake' : 'assistant'));
     const before = await snap(scope);
     await clickToggle(scope);
-    await sleep(450);
-    const after = await snap(scope);
+    const after = await settle(scope);
     check(scope + ' 折叠后侧栏归零', after.collapsed && after.sideW <= 1,
       `before=${before.sideW} after=${after.sideW}`);
     check(scope + ' 折叠后主区变宽', after.workW > before.workW,
       `${before.workW} -> ${after.workW}`);
+    // 图标翻 180°：CSS 矩阵在 180° 处会带浮点尾数（如 -1, 8.8e-08），逐字比字符串会偶发假红
+    const flipped = (function () {
+      const m = /matrix\(([^)]+)\)/.exec(after.iconTransform || '');
+      if (!m) return false;
+      const p = m[1].split(',').map(Number);
+      return Math.abs(p[0] + 1) < 0.02 && Math.abs(p[3] + 1) < 0.02
+        && Math.abs(p[1]) < 0.02 && Math.abs(p[2]) < 0.02;
+    })();
     check(scope + ' 折叠后 aria/图标/提示更新',
       after.expanded === 'false' && after.label.indexOf('展开侧边栏') === 0
-      && after.iconTransform === 'matrix(-1, 0, 0, -1, 0, 0)' && after.tip.indexOf('展开') === 0,
+      && flipped && after.tip.indexOf('展开') === 0,
       JSON.stringify(after));
     check(scope + ' localStorage 独立记录', after.stored === '1', 'stored=' + after.stored);
 
     await clickToggle(scope);
-    await sleep(450);
-    const restore = await snap(scope);
+    const restore = await settle(scope);
     check(scope + ' 再点恢复', !restore.collapsed && restore.sideW === before.sideW,
       `restored=${restore.sideW}`);
   }
@@ -136,7 +159,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('\n每页独立：折叠 intake 不影响 grading / assistant');
   await switchTo('intake');
   await clickToggle('intake');
-  await sleep(450);
+  await settle('intake');
   const indep = {
     intake: await snap('intake'),
     grading: await snap('grading'),

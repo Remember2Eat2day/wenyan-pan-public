@@ -4,7 +4,7 @@
  * 单份答题卡重新阅卷端到端验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5218
- *   msedge --headless=new --remote-debugging-port=9355 --user-data-dir=%TEMP%\asg-regrade-profile http://127.0.0.1:5218/
+ *   msedge --headless=new --remote-debugging-port=9355 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-regrade-profile http://127.0.0.1:5218/
  *   CDP_PORT=9355 APP_URL=http://127.0.0.1:5218/ node test/regrade-check.js
  *
  * 覆盖：列表按钮位置与门禁 → 单份重阅只覆盖目标卷、他卷结果原样不动 →

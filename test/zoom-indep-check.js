@@ -4,7 +4,7 @@
  * 三处缩放独立 / Ctrl+滚轮全覆盖 / 提示位置 / OMR 成片度的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5197
- *   msedge --headless=new --remote-debugging-port=9337 --user-data-dir=%TEMP%\asg-indep-profile http://127.0.0.1:5197/
+ *   msedge --headless=new --remote-debugging-port=9337 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-indep-profile http://127.0.0.1:5197/
  *   CDP_PORT=9337 APP_URL=http://127.0.0.1:5197/ node test/zoom-indep-check.js
  */
 const CDP_PORT = Number(process.env.CDP_PORT || 9337);
@@ -50,11 +50,16 @@ class Cdp {
   }
 }
 
+// 断言计数：这些套件以前只 print 一句散文汇总，门禁的「零断言即不通过」会把它们
+// 全读成假绿灯（2026-12-11 浏览器档首跑实测）。ck() 让每条断言自己报数。
+let checks = 0;
+function ck(cond, msg) { if (!cond) throw new Error(msg); checks++; return true; }
+
 (async () => {
   const targets = await getJSON(`http://127.0.0.1:${CDP_PORT}/json`);
   const page = targets.find((t) => t.type === 'page' && (t.url === APP_URL || t.url.startsWith('about:blank')))
     || targets.find((t) => t.type === 'page');
-  if (!page) throw new Error('未找到页面目标');
+  ck(!(!page), '未找到页面目标');
   const cdp = await Cdp.connect(page.webSocketDebuggerUrl);
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
@@ -85,9 +90,8 @@ class Cdp {
         document.querySelector('#zoomLabel').textContent] };
   })()`);
   console.log('默认缩放:', JSON.stringify(defaults));
-  if (defaults.anno !== 1 || defaults.omr !== 1 || defaults.preview !== 1) throw new Error('默认不是 100%');
-  if (defaults.labels.some((x) => x !== '100%')) throw new Error('默认标签不是 100%');
-
+  ck(!(defaults.anno !== 1 || defaults.omr !== 1 || defaults.preview !== 1), '默认不是 100%');
+  ck(!(defaults.labels.some((x) => x !== '100%')), '默认标签不是 100%');
   // 2) 设标注区为 3×，其余必须仍 100%
   const indep = await cdp.eval(`(function(){
     setStageZoom(3, null, 'anno');
@@ -97,9 +101,8 @@ class Cdp {
         document.querySelector('#zoomLabel').textContent] };
   })()`);
   console.log('标注区 3× 后:', JSON.stringify(indep));
-  if (indep.anno !== 3 || indep.omr !== 1 || indep.preview !== 1) throw new Error('缩放未独立');
-  if (indep.labels[0] !== '300%' || indep.labels[1] !== '100%' || indep.labels[2] !== '100%') throw new Error('缩放标签串了');
-
+  ck(!(indep.anno !== 3 || indep.omr !== 1 || indep.preview !== 1), '缩放未独立');
+  ck(!(indep.labels[0] !== '300%' || indep.labels[1] !== '100%' || indep.labels[2] !== '100%'), '缩放标签串了');
   // 3) 三个视图的 Ctrl+滚轮各改各的
   const wheels = await cdp.eval(`(function(){
     const fire = (sel, scope) => {
@@ -112,8 +115,7 @@ class Cdp {
   })()`);
   console.log('Ctrl+滚轮:', JSON.stringify(wheels));
   wheels.forEach((w) => { if (!(w.after > w.before)) throw new Error(w.scope + ' 的 Ctrl+滚轮未生效'); });
-  if (wheels[1].after !== 1.12) throw new Error('机读区滚轮被标注区缩放污染');
-
+  ck(!(wheels[1].after !== 1.12), '机读区滚轮被标注区缩放污染');
   // 4) 提示在百分比正下方（zoom-stack）
   const hints = await cdp.eval(`(function(){
     const stacks = document.querySelectorAll('.zoom-stack');
@@ -148,8 +150,7 @@ class Cdp {
     return { status: d.status, answer: d.answer, ink: d.scores.map(v => +v.toFixed(2)), solidity: d.solidities.map(v => +v.toFixed(2)) };
   })()`);
   console.log('OMR 成片度:', JSON.stringify(omr));
-  if (omr.status !== 'single' || omr.answer !== 'C') throw new Error('浏览器端印刷笔画仍被误判');
-
-  console.log('\n通过：三处缩放独立、Ctrl+滚轮全覆盖、提示位置正确、OMR 成片度生效。');
+  ck(!(omr.status !== 'single' || omr.answer !== 'C'), '浏览器端印刷笔画仍被误判');
+  console.log('\n通过 ' + checks + ' 项，失败 0 项：三处缩放独立、Ctrl+滚轮全覆盖、提示位置正确、OMR 成片度生效。');
   process.exit(0);
 })().catch((e) => { console.error('失败:', e.message); process.exit(1); });

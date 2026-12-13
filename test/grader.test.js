@@ -122,9 +122,45 @@ t('ai：最低得分比例生效', () => {
   const r = gradeQuestion({ type: 'ai', points: 8, standard: 'x', minScoreRatio: 0.3, __aiResult: { score: 1, reason: '' } }, '作答');
   assert.strictEqual(r.score, 2.4);
 });
+// v1.7.7 审计 A2：AI 常回带单位或全角的分值，Number() 会把它们变成 NaN 再静默记 0 分。
+t('ai：「3.5分」按 3.5 计，不再静默归零', () => {
+  const r = gradeQuestion({ type: 'ai', points: 8, standard: 'x', __aiResult: { score: '3.5分', reason: '' } }, '作答');
+  assert.strictEqual(r.score, 3.5);
+  assert.notStrictEqual(r.detail && r.detail.pending, true, '能解析的分值不该标成待人工');
+});
+t('ai：全角与「得 4 分」措辞都能解析', () => {
+  assert.strictEqual(gradeQuestion({ type: 'ai', points: 8, standard: 'x', __aiResult: { score: '４' } }, '作答').score, 4);
+  assert.strictEqual(gradeQuestion({ type: 'ai', points: 8, standard: 'x', __aiResult: { score: '得 6 分' } }, '作答').score, 6);
+});
+t('ai：真解析不了才按 0 分计，并把原文留在提示里', () => {
+  const r = gradeQuestion({ type: 'ai', points: 8, standard: 'x', __aiResult: { score: '满分', reason: '' } }, '作答');
+  assert.strictEqual(r.score, 0);
+  assert.strictEqual(r.detail.pending, true, '必须标 pending，让「有提示」徽标亮起来');
+  assert.ok(r.reason.indexOf('满分') >= 0, '提示里要带上模型原文：' + r.reason);
+});
+t('ai：gradeSheet 把无法解析的分值计入需人工留意', () => {
+  const qs = [{ id: 'Q1', type: 'ai', points: 8, standard: 'x', __aiResult: { score: '看情况', reason: '' } }];
+  const out = gradeSheet(qs, [{ qid: 'Q1', answer: '写了字', confidence: 0.99 }], {});
+  const row = out.results.find((x) => x.qid === 'Q1');
+  assert.strictEqual(row.needsAttention, true, '不可解析必须进徽标');
+  assert.ok(row.infoNotes.some((n) => n.indexOf('无法解析') >= 0), '提示文案要说明原因：' + JSON.stringify(row.infoNotes));
+});
 t('manual：标记 pending，按 0 分计待人工改分', () => {
   const r = gradeQuestion({ type: 'manual', points: 4, standard: '' }, '作答');
   assert.strictEqual(r.detail.pending, true);
+});
+t('ai：gradeSheet 把零分三态标成 zeroReason（导出层不再塌缩）', () => {
+  const qs = [
+    { id: '1', type: 'ai', points: 4, standard: 'x', __aiResult: { score: 0 } },
+    { id: '2', type: 'ai', points: 4, standard: 'x' }
+  ];
+  const out = gradeSheet(qs, [{ qid: '2', answer: '写了内容', confidence: 0.99 }], {});
+  const byId = out.results.reduce((m, r) => { m[r.qid] = r; return m; }, {});
+  assert.strictEqual(byId['1'].zeroReason, 'missing', '模型没返回该题 → missing');
+  assert.strictEqual(byId['2'].zeroReason, '', '真判 0 分不是异常，不该被标出来');
+  const blank = gradeSheet([{ id: '3', type: 'ai', points: 4, standard: 'x' }],
+    [{ qid: '3', answer: '   ', confidence: 0.99 }], {});
+  assert.strictEqual(blank.results[0].zeroReason, 'blank', '有题但作答为空 → blank');
 });
 t('未作答得 0 分', () => {
   const r = gradeQuestion({ type: 'exact', points: 4, standard: '北京' }, '   ');

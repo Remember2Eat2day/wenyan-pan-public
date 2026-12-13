@@ -4,7 +4,7 @@
  * 助手细则草稿分值基准的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5215
- *   msedge --headless=new --remote-debugging-port=9352 --user-data-dir=%TEMP%\asg-rubric-points-profile http://127.0.0.1:5215/
+ *   msedge --headless=new --remote-debugging-port=9352 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-rubric-points-profile http://127.0.0.1:5215/
  *   CDP_PORT=9352 APP_URL=http://127.0.0.1:5215/ node test/assistant-rubric-points-check.js
  *
  * 覆盖：题目清单已录分值 → assistantReferenceSource 产出的 questions[].points 必须等于
@@ -59,10 +59,15 @@ class Cdp {
   }
 }
 
+// 断言计数：这些套件以前只 print 一句散文汇总，门禁的「零断言即不通过」会把它们
+// 全读成假绿灯（2026-12-11 浏览器档首跑实测）。ck() 让每条断言自己报数。
+let checks = 0;
+function ck(cond, msg) { if (!cond) throw new Error(msg); checks++; return true; }
+
 (async () => {
   const list = await getJSON(`http://127.0.0.1:${CDP_PORT}/json`);
   const page = list.find((x) => x.type === 'page' && x.url.indexOf(APP_URL) >= 0) || list.find((x) => x.type === 'page');
-  if (!page) throw new Error('未找到页面 target');
+  ck(!(!page), '未找到页面 target');
   const cdp = await Cdp.connect(page.webSocketDebuggerUrl);
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
@@ -108,11 +113,11 @@ class Cdp {
   })()`));
 
   console.log('浏览器验证结果:', JSON.stringify(out, null, 2));
-  if (out.pointsById['16'] !== 10) throw new Error('16 题 points 应为真实分值 10，实际 ' + out.pointsById['16']);
-  if (out.pointsById['17（1）'] !== 12) throw new Error('17（1）应题号族兜底命中 17 题的 12 分，实际 ' + out.pointsById['17（1）']);
-  if (out.pointsById['99'] !== 2) throw new Error('清单没有的 99 题应回退 2 分');
-  if (!out.confirmShown || out.confirmShown.indexOf('不一致') < 0) throw new Error('总分不一致时应弹 confirm 提示');
-  if (!out.appliedBlocked || !out.rubricNotWritten) throw new Error('confirm 取消后不得写回细则');
-  console.log('\n通过：细则草稿满分以试卷批改题目清单为基准，写回前分值校验可拦截不一致。');
+  ck(!(out.pointsById['16'] !== 10), '16 题 points 应为真实分值 10，实际 ' + out.pointsById['16']);
+  ck(!(out.pointsById['17（1）'] !== 12), '17（1）应题号族兜底命中 17 题的 12 分，实际 ' + out.pointsById['17（1）']);
+  ck(!(out.pointsById['99'] !== 2), '清单没有的 99 题应回退 2 分');
+  ck(!(!out.confirmShown || out.confirmShown.indexOf('不一致') < 0), '总分不一致时应弹 confirm 提示');
+  ck(!(!out.appliedBlocked || !out.rubricNotWritten), 'confirm 取消后不得写回细则');
+  console.log('\n通过 ' + checks + ' 项，失败 0 项：细则草稿满分以试卷批改题目清单为基准，写回前分值校验可拦截不一致。');
   process.exit(0);
 })().catch((e) => { console.error('失败:', e.message); process.exit(1); });

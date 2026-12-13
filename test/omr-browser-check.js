@@ -4,7 +4,7 @@
  * OMR 印刷字母误判修复的真实浏览器验证（可选）。
  * 运行前需先启动服务与 CDP 浏览器：
  *   node server.js --port 5194
- *   msedge --headless=new --remote-debugging-port=9334 --user-data-dir=%TEMP%\asg-omr-profile http://127.0.0.1:5194/
+ *   msedge --headless=new --remote-debugging-port=9334 --user-data-dir=D:\wenyan-pan\tmp\browser-profiles\asg-omr-profile http://127.0.0.1:5194/
  *   CDP_PORT=9334 APP_URL=http://127.0.0.1:5194/ node test/omr-browser-check.js
  */
 const CDP_PORT = Number(process.env.CDP_PORT || 9334);
@@ -50,11 +50,16 @@ class Cdp {
   }
 }
 
+// 断言计数：这些套件以前只 print 一句散文汇总，门禁的「零断言即不通过」会把它们
+// 全读成假绿灯（2026-12-11 浏览器档首跑实测）。ck() 让每条断言自己报数。
+let checks = 0;
+function ck(cond, msg) { if (!cond) throw new Error(msg); checks++; return true; }
+
 (async () => {
   const targets = await getJSON(`http://127.0.0.1:${CDP_PORT}/json`);
   const page = targets.find((t) => t.type === 'page' && (t.url === APP_URL || t.url.startsWith('about:blank')))
     || targets.find((t) => t.type === 'page');
-  if (!page) throw new Error('未找到页面目标');
+  ck(!(!page), '未找到页面目标');
   const cdp = await Cdp.connect(page.webSocketDebuggerUrl);
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
@@ -98,13 +103,13 @@ class Cdp {
   })()`);
 
   console.log('浏览器 OMR 验证:', JSON.stringify(out, null, 2));
-  if (out.error) throw new Error(out.error);
-  if (out.printedPlusMark.status !== 'single' || out.printedPlusMark.answer !== 'C') throw new Error('印刷字母 + 填涂 未判单选');
-  if (out.onlyPrinted.status !== 'blank') throw new Error('纯印刷字母未判空白');
-  if (out.grayAdaptive.status !== 'single' || out.grayAdaptive.answer !== 'B') throw new Error('灰底自适应识别失败');
-  if (out.grayFixed.status !== 'multiple') throw new Error('固定阈值反例未复现');
-  if (out.uncertainReview.status !== 'wrong' || out.uncertainReview.answer !== '' || out.uncertainReview.score !== 0) throw new Error('不确定题未按 0 分计');
-  if (!out.uncertainReview.notes.some((x) => /识别不确定/.test(x))) throw new Error('不确定题提示未写明识别不确定');
-  console.log('\n通过：浏览器端印刷字母不再误判为多选，灰底自适应生效，不确定题按 0 分计并附提示。');
+  ck(!(out.error), out.error);
+  ck(!(out.printedPlusMark.status !== 'single' || out.printedPlusMark.answer !== 'C'), '印刷字母 + 填涂 未判单选');
+  ck(!(out.onlyPrinted.status !== 'blank'), '纯印刷字母未判空白');
+  ck(!(out.grayAdaptive.status !== 'single' || out.grayAdaptive.answer !== 'B'), '灰底自适应识别失败');
+  ck(!(out.grayFixed.status !== 'multiple'), '固定阈值反例未复现');
+  ck(!(out.uncertainReview.status !== 'wrong' || out.uncertainReview.answer !== '' || out.uncertainReview.score !== 0), '不确定题未按 0 分计');
+  ck(!(!out.uncertainReview.notes.some((x) => /识别不确定/.test(x))), '不确定题提示未写明识别不确定');
+  console.log('\n通过 ' + checks + ' 项，失败 0 项：浏览器端印刷字母不再误判为多选，灰底自适应生效，不确定题按 0 分计并附提示。');
   process.exit(0);
 })().catch((e) => { console.error('失败:', e.message); process.exit(1); });

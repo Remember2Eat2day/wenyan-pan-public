@@ -401,6 +401,40 @@ function completion(content, extra) {
     assert.strictEqual(classifyHttp(404, 'not found').code, 'BAD_REQUEST');
   });
 
+  // v1.7.7 审计 B1：内容审查与上下文超长都是 400，以前和「模型名写错」共用 BAD_REQUEST，
+  // 而 BAD_REQUEST 在整批中断名单里——一份敏感卷会让整批停摆，续跑再撞同一堵墙。
+  await t('内容审查拒绝单独成码（单卷属性，不算配置错误）', async () => {
+    const en = classifyHttp(400, '{"error":{"code":"content_filter","message":"Your request was rejected by the content policy"}}');
+    assert.strictEqual(en.code, 'CONTENT_FILTERED');
+    const zh = classifyHttp(400, '请求包含敏感信息，已被内容审查拦截');
+    assert.strictEqual(zh.code, 'CONTENT_FILTERED');
+    assert.ok(zh.message.indexOf('本份答卷') >= 0, '文案要说明这是单份问题：' + zh.message);
+  });
+
+  await t('上下文超长单独成码，413 也归它', async () => {
+    assert.strictEqual(classifyHttp(400, "This model's maximum context length is 8192 tokens").code, 'CONTEXT_TOO_LONG');
+    assert.strictEqual(classifyHttp(400, 'input length and max_tokens exceed context length').code, 'CONTEXT_TOO_LONG');
+    assert.strictEqual(classifyHttp(400, '请求超出上下文长度限制').code, 'CONTEXT_TOO_LONG');
+    assert.strictEqual(classifyHttp(413, 'payload too large').code, 'CONTEXT_TOO_LONG');
+  });
+
+  await t('真正的请求错误仍归 BAD_REQUEST', async () => {
+    assert.strictEqual(classifyHttp(400, 'invalid model name qwen-xxx').code, 'BAD_REQUEST');
+    assert.strictEqual(classifyHttp(422, 'body missing field messages').code, 'BAD_REQUEST');
+  });
+
+  await t('新错误码不得进整批中断名单与接入拉黑名单', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const pipe = fs.readFileSync(path.join(__dirname, '..', 'src', 'pipeline.js'), 'utf8');
+    const fatal = srv.match(/const CHANNEL_FATAL_CODES = new Set\(\[[^\]]*\]\)/);
+    const rule = pipe.match(/const RULE_FATAL_CODES = new Set\(\[[^\]]*\]\)/);
+    assert.ok(fatal && rule, '两个名单的定义方式变了，请同步这条回归');
+    assert.ok(!/CONTENT_FILTERED|CONTEXT_TOO_LONG/.test(fatal[0]), 'CHANNEL_FATAL_CODES 不得包含单卷属性错误码');
+    assert.ok(!/CONTENT_FILTERED|CONTEXT_TOO_LONG/.test(rule[0]), 'RULE_FATAL_CODES 不得包含单卷属性错误码');
+  });
+
   await t('实际 HTTP 403 响应经 callChat 后仍返回 QUOTA_EXCEEDED', async () => {
     const srv = await mockServer(
       { error: { code: 'insufficient_quota', message: 'quota exhausted for model qwen3.8-flash' } },

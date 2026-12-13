@@ -61,7 +61,7 @@ function parseDetectedQids(rawContent) {
 }
 
 /** 调用视觉模型识别题号。 */
-async function detectQids({ channel, imageDataUrl, subMode = 'split', logger = () => {} }) {
+async function detectQids({ channel, imageDataUrl, subMode = 'split', logger = () => {}, ignoreRedInk = false }) {
   if (!channel || channel.channel !== 'custom') {
     throw new LlmError('CONFIG_MISSING', '题号识别需要自定义视觉模型接口，请在「全局设置」中配置支持图片的模型');
   }
@@ -69,7 +69,7 @@ async function detectQids({ channel, imageDataUrl, subMode = 'split', logger = (
   if (!/^data:image\//.test(dataUrl)) {
     throw new LlmError('NO_IMAGE', '没有可用的题号区域图片，请先在预览图上框选题号');
   }
-  const messages = buildQidDetectMessages({ imageDataUrl: dataUrl, subMode });
+  const messages = buildQidDetectMessages({ imageDataUrl: dataUrl, subMode, ignoreRedInk });
   logger('调用视觉模型：识别题号');
   const res = await callChat(channel, messages, {
     timeoutMs: channel.timeoutMs,

@@ -98,7 +98,13 @@ const HINT = `(function(){
     await new Promise((r) => setTimeout(r, 250));
   }
   await cdp.eval(`localStorage.removeItem('answer-sheet-grader.hint-dismissed.v1'); location.reload(); true`);
-  await new Promise((r) => setTimeout(r, 500));
+  // 固定等 500ms 在机器忙时会读到还没建好的 DOM（#nextHint 为 null → 整条套件崩），
+  // 改成轮询到「文档就绪 + 便利贴元素存在 + state 已定义」为止。
+  for (let i = 0; i < 60; i++) {
+    const ready = await cdp.eval(`document.readyState === 'complete' && !!document.getElementById('nextHint') && typeof state !== 'undefined'`);
+    if (ready) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
   // 演示通道阅卷前有确认弹窗：脚本里一律按「仍要演示」处理，避免原生弹窗卡住 CDP
   await cdp.eval('window.__confirmReal = window.confirm; window.confirm = function(){ return true; }; true');
 

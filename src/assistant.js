@@ -40,7 +40,8 @@ const ASSISTANT_SYSTEM_PROMPT = [
   '  "parsed": null 或 {',
   '     "qids": ["16", "17"],',
   '     "materials": {"16": "题干/材料文本（没有就空字符串）"},',
-  '     "answers": {"16": "标准答案文本（没有就空字符串）"}',
+  '     "answers": {"16": "标准答案文本（没有就空字符串）"},',
+  '     "visual": {"16": "mixed"}（可选，只在该题含画图作答时给；值只能是 "mixed"）',
   '  },',
   '  "memoryUpdate": null 或 {',
   '     "suggestions": [',
@@ -63,7 +64,9 @@ const ASSISTANT_SYSTEM_PROMPT = [
   '7. 不要输出「待归类」条目，也不要删除、覆盖老师没有明确提到的记忆；',
   '8. reply 要简洁、友好、中文，说明你理解了什么、接下来可以做什么；',
   '9. 严禁输出总体要求、总体评分要求或跨题总体细则字段；整卷总体尺度由老师自己在「本次阅卷总体说明」里维护，parsed 只处理具体题号的材料和标准答案。',
-  '10. 老师消息以【整段答案拆题模式】开头时，后续内容是一整段带题号的参考答案：只按出现的题号逐题拆成 qids/materials/answers；没有写「题干 / 材料」或「标准答案 / 答案」标签的内容归入该题标准答案；不要把同一段内容复制到所有题号，也不要臆造未给出的题号。'
+  '10. 老师消息以【整段答案拆题模式】开头时，后续内容是一整段带题号的参考答案：只按出现的题号逐题拆成 qids/materials/answers；没有写「题干 / 材料」或「标准答案 / 答案」标签的内容归入该题标准答案；不要把同一段内容复制到所有题号，也不要臆造未给出的题号。',
+  '11. 判断题目是否含画图作答：参考答案或题干里出现「如图」「见附图」「装置图」「画出…图」「结构简式」「电子式」「系谱图」「电路图」「受力图」「坐标图/图像」这类线索时，在 parsed.visual 里给该题号填 "mixed"（图文混合）。'
+    + '**只允许填 "mixed"**：混合档下文字照常判分、图形另发原图给老师复核，猜错代价小；填成纯图形会让程序忽略学生写的文字，代价大，所以一律不许输出。没有线索就不要给这个键。'
 ].join('\n');
 
 /** 组装对话消息：把长期记忆作为 system 之外的一条固定上下文注入。 */
@@ -96,6 +99,25 @@ function buildAssistantMessages({ memory = {}, history = [], message = '', quest
   });
   const scopeLine = subjectContextLine({ subject, stage, note: ASSISTANT_SUBJECT_NOTE });
   if (scopeLine) messages.push({ role: 'system', content: scopeLine });
+
+  // 图形作答题（结构式 / 图像 / 电路图 / 系谱图）：助手没有看图能力，
+  // 只能负责把可核对的结构要素列成采分点，绝不假装写出可判分的"文字答案"。
+  const visualIds = qList.map((q) => (q && q.visual
+    ? String(q.id || '').trim() + (q.visual === 'mixed' ? '（图文混合）' : '（纯图形）')
+    : '')).filter(Boolean);
+  if (visualIds.length) {
+    messages.push({
+      role: 'system',
+      content: '【图形作答题 · 硬约束】\n'
+        + '以下题号学生含画图作答：' + visualIds.join('、') + '。\n'
+        + '对这些题：answers 里不要试图给出图形答案，只写文字化的结构描述（如「苯环，1 号位连羟基」），'
+        + '拿不准就留空；materials / 细则草稿必须给出**可逐项核对、各配分值**的结构要素清单'
+        + '（如「环骨架 2 分；键型表意 1 分；取代基位置 2 分；电荷与孤对电子标注 1 分」），'
+        + '并明确写出「图形本身需人工核对」。禁止使用「画出正确结构即得满分」这类无法拆分的表述。\n'
+        + '标了「图文混合」的题：必须把文字要点（方程式、计算步骤、单位、结论）与图形要素**分成两组分别列分值**，'
+        + '两组之和等于该题满分；只写图形要素会把文字部分的分漏掉。'
+    });
+  }
   const hist = Array.isArray(history) ? history.slice(-20) : [];
   for (const h of hist) {
     if (!h) continue;
@@ -311,8 +333,22 @@ function repairedQidLosses(structured) {
 
 const ASSISTANT_PREFERRED_KEYS = ['reply', 'parsed', 'memoryUpdate'];
 
-/** 解析助手输出，做容错；助手 JSON 以 reply/parsed/memoryUpdate 为优先键。 */
-function parseAssistantReply(rawContent, memory = {}, meta = {}) {
+/**
+ * 助手对「含画图作答」的猜测归一：只接受 'mixed'，其它值（含 'figure'）一律丢弃。
+ * 理由见提示词规则 11——误判成混合只是多看一张图、文字照判；误判成纯图形会把
+ * 学生写的方程式与计算过程整个忽略，代价不可接受。
+ */
+function normalizeVisualSuggestion(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach((k) => {
+    const key = String(k || '').trim();
+    if (key && String(raw[k] || '').trim().toLowerCase() === 'mixed') out[key] = 'mixed';
+  });
+  return out;
+}
+
+/** 解析助手输出，做容错；助手 JSON 以 reply/parsed/memoryUpdate 为优先键。 */function parseAssistantReply(rawContent, memory = {}, meta = {}) {
   const rawText = String(rawContent === undefined || rawContent === null ? '' : rawContent);
   let parsed = extractJson(rawText, { preferredKeys: ASSISTANT_PREFERRED_KEYS });
   // 第一层（1.2.28）：材料原文里的裸半角引号转义后重解。阅卷链路不走这条。
@@ -337,7 +373,8 @@ function parseAssistantReply(rawContent, memory = {}, meta = {}) {
     structured = {
       qids: Array.isArray(p.qids) ? p.qids.map((x) => String(x).trim()).filter(Boolean) : [],
       materials: p.materials && typeof p.materials === 'object' ? p.materials : {},
-      answers: p.answers && typeof p.answers === 'object' ? p.answers : {}
+      answers: p.answers && typeof p.answers === 'object' ? p.answers : {},
+      visual: normalizeVisualSuggestion(p.visual)
     };
   }
   if (repaired && structured) losses = losses.concat(repairedQidLosses(structured));
@@ -572,6 +609,7 @@ module.exports = {
   replyFromRaw,
   salvageAssistantFields,
   parseAssistantReply,
+  normalizeVisualSuggestion,
   filterParsedToQuestions,
   assistantChat,
   demoAssistantChat

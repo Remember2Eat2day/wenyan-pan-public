@@ -15,7 +15,8 @@ const { spawn } = require('child_process');
 const PORT = Number(process.env.FEATURE_PORT || 5187);
 const CDP_PORT = Number(process.env.FEATURE_CDP || 9244);
 const APP_URL = 'http://127.0.0.1:' + PORT + '/';
-const PROFILE = path.join(os.tmpdir(), 'wenyan-feature-profile');
+const browserProfile = require('./browser-profile.js');
+const PROFILE = browserProfile.cleanupOnExit(browserProfile.make('feature'));
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
 function getJSON(url) {
@@ -73,6 +74,8 @@ async function connectPage() {
   await sleep(2500);
 
   let ok = true;
+  let checks = 0, bad = 0;
+  const ck = (cond, msg) => { checks++; if (!cond) { bad++; ok = false; console.log('  \u2717 ' + msg); } };
   // 配置题目 + 切演示通道（避免真实 API）
   await cdp.eval(`(function(){
     state.grading.questions = [
@@ -96,7 +99,7 @@ async function connectPage() {
     };
   })()`);
   console.log('参考答案模块下线:', JSON.stringify(retired));
-  if (retired.navHasReference || retired.editorModal || retired.listEl || retired.fns.length) ok = false;
+  ck(!(retired.navHasReference || retired.editorModal || retired.listEl || retired.fns.length), '参考答案旧入口应已全部退役');
 
   // 2) 同一职责由助手承担：拆题模式 → 生成细则 → 全部应用，三个入口都在
   const assistantPath = await cdp.eval(`(function(){
@@ -107,7 +110,7 @@ async function connectPage() {
     };
   })()`);
   console.log('助手侧等价入口:', JSON.stringify(assistantPath));
-  if (!(assistantPath.split && assistantPath.generateAll && assistantPath.applyAll)) ok = false;
+  ck(!!(assistantPath.split && assistantPath.generateAll && assistantPath.applyAll), '助手草稿三段链路应齐备');
 
   // 3) 机读卡自动定位按钮存在；演示通道下点击给出提示不崩溃
   await cdp.eval(`switchModule('intake')`);
@@ -122,9 +125,9 @@ async function connectPage() {
     };
   })()`);
   console.log('机读定位按钮:', JSON.stringify(omrUi));
-  if (!omrUi.locateBtn || !omrUi.clearBtn) ok = false;
+  ck(!!(omrUi.locateBtn && omrUi.clearBtn), '机读自动定位与清空按钮应就位');
 
-  console.log(ok ? '\n✅ 通过：三个新功能的 UI 与逻辑均正常' : '\n❌ 失败：存在不符合预期的项');
+  console.log((ok ? '\n✅ 通过 ' : '\n❌ 失败：存在不符合预期的项，通过 ') + checks + ' 项，失败 ' + bad + ' 项');
   cdp.close();
   await closeBrowser(browser);
   await server.stop();
