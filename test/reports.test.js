@@ -121,3 +121,14 @@ test('机读卡无法识别或漏题不作零分，明确空白仍记零，人�
   assert.equal(reports.summary().mean,3.5);
   assert.equal(files[1].omrResult.results[0].score,0);
 });
+
+test('修改满分后，旧结果留在异常清单且不与当前口径混排',()=>{
+  const {add,reports}=setup();
+  add('001',10,{points:10});
+  add('002',4);
+  const a=reports.summary();
+  assert.equal(a.count,1);
+  assert.equal(a.mean,4);
+  assert.equal(a.excluded,1);
+  assert.equal(reports.sheets()[0].rows.length,2);
+});

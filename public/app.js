@@ -3020,6 +3020,7 @@ function showNextHint(key) {
   const box = $('#nextHint');
   const info = NEXT_HINTS[key];
   if (!box || !info || hintDismissed(key)) return;
+  hideSidebarGuide();
   if (activeHintKey === key && !box.hidden) return; // 当前正显示同一条，不重置
   cancelHintTimers();
   hintPlaced = false;
@@ -3303,6 +3304,7 @@ function hideSidebarGuide() {
 
 /** 每页首次进入弹一次「小技巧」便利贴，贴在折叠竖栏右侧；8 秒自动收起，不再重复。 */
 function maybeShowSidebarGuide(scope) {
+  if ($('#nextHint')?.hidden === false) return;
   if (SIDEBAR_SCOPES.indexOf(scope) < 0) return;
   let seen = false;
   try { seen = !!localStorage.getItem(GUIDE_SEEN_PREFIX + scope); } catch (e) { /* noop */ }

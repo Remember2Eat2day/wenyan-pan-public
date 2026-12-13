@@ -315,7 +315,7 @@ test('档位要能流进细则生成与写回，且有就地重生成的入口',
   assert.ok(/if \(!q\.visual && d\.visual === 'mixed'\) q\.visual = 'mixed';/.test(src),
     '写回只在老师没手动设过时采纳建议，不覆盖已选档位');
   assert.ok(src.indexOf('async function regenerateRubricForQuestion(') >= 0, '需要就地重生成的入口');
-  const regen = src.slice(src.indexOf('async function regenerateRubricForQuestion('));
+  const regen = src.slice(src.indexOf('async function regenerateRubricForQuestion(')).replace(/\r\n/g,'\n');
   const body = regen.slice(0, regen.indexOf('\n}\n') + 3);
   assert.ok(body.indexOf("visual: visualModeOfLocal(q)") >= 0, '重生成要带上当前档位');
   assert.ok(body.indexOf('only: q.id') >= 0, '只重生成该题，别顺带改别的');
