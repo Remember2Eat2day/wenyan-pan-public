@@ -410,8 +410,7 @@ function gradeSheet(questions, items, rubric = {}) {
 
     // 原「复核原因」全部降级为提示：只说明情况，不改变分数与状态
     const infoNotes = [];
-    // needsAttention：仅"漏识别 / 空白 / 无法解析"三类算作需人工留意，驱动列表"有提示"徽标；
-    // 低把握、AI 不确定、模型例行评语等仍写进 infoNotes 展示，但不再让徽标亮起来（避免人人有提示）。
+    // 识别、评分和证据的异常均进入教师复核列表。
     let needsAttention = false;
     // 图形作答档位：'figure' 纯图形（文字为空是设计如此）/ 'mixed' 图文混合（文字照判、图也照判）
     const vmode = visualModeOf(q);
@@ -434,7 +433,7 @@ function gradeSheet(questions, items, rubric = {}) {
         const bd = it.aiBreakdown;
         const max = bd.reduce((sum,b) => sum + Number(b.max), 0);
         const sum = bd.reduce((s,b) => s + Number(b.score), 0);
-        if (!Number.isFinite(sum) || bd.some(b => b.score < 0 || b.score > b.max)
+        if (!Number.isFinite(sum) || bd.some(b => b.score == null || b.score < 0 || b.score > b.max)
           || (!q.pointPlan?.length && Math.abs(max - graded.maxScore) < 0.001 && Math.abs(sum - value) > 0.01)) {
           issues.push('分项与总分或上限不符，请核对封顶和扣分规则');
         }
@@ -453,9 +452,10 @@ function gradeSheet(questions, items, rubric = {}) {
       }
     }
     if (it && it.confidence !== undefined && it.confidence !== null && Number(it.confidence) < threshold && !blankAnswer) {
+      needsAttention = true;
       infoNotes.push(`识别把握较低（${Number(it.confidence).toFixed(2)} < ${threshold}），请留意核对`);
     }
-    if (it && it.uncertain && !blankAnswer) infoNotes.push('AI 表示结果不确定，请留意核对');
+    if (it && it.uncertain && !blankAnswer) { needsAttention = true; infoNotes.push('AI 表示结果不确定，请留意核对'); }
     if (graded.detail && graded.detail.pending && !blankAnswer) {
       infoNotes.push(graded.reason + '，已按 0 分计，可在改分面板修正');
       needsAttention = true;
@@ -484,7 +484,7 @@ function gradeSheet(questions, items, rubric = {}) {
       zeroReason,
       scoreIssues: issues,
       assessments: it?.assessments,
-      gradeMissing: !!(it?.failed || q.type === 'ai' && !zeroReason && graded.detail.pending),
+      gradeMissing: !!(it?.invalidPlan || it?.failed || q.type === 'ai' && !zeroReason && graded.detail.pending),
       uncertain: !!(it && it.uncertain),
       visual: vmode,
       status,

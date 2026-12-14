@@ -28,16 +28,39 @@ async function assess(q,it,channel,ask) {
   const normalize=r=>{
     const calc=compute(q,r.breakdown);
     const score=calc?.score??earnedScore(r.score);
-    return {score,reason:String(r.reason||''),breakdown:calc?.breakdown||r.breakdown,
+    return {score,reported:earnedScore(r.score),reason:String(r.reason||''),breakdown:calc?.breakdown||r.breakdown,
       certainty:r.certainty,issue:calc?.error||((score===null||score<0||score>q.points)?'判分缺失或越界':'')};
   };
   const initial=normalize({score:it.aiScore,reason:it.aiReason,breakdown:it.aiBreakdown,certainty:it.aiCertainty});
+  const compact = text => String(text || '').normalize('NFKC').replace(/\s/g,'');
+  function hasEvidence(value) {
+    const source=compact(it.answer), quote=compact(value);
+    if (!quote) return false;
+    if (source.includes(quote)) return true;
+    // 只允许明确分隔的引文，不能忽略引文之外的补写内容。
+    const parts=quote.match(/「[^「」]+」|“[^“”]+”|"[^"]+"/g);
+    if (!parts || !/^(?:及|和|与|、|,|，|；|;)*$/.test(
+      quote.replace(/「[^「」]+」|“[^“”]+”|"[^"]+"/g,''))) return false;
+    return parts.every(p=>source.includes(p.slice(1,-1)));
+  }
   const apply=r=>{
+    it.invalidPlan = !!(q.pointPlan?.length && r.issue);
+    if (q.pointPlan?.length && !r.issue) {
+      const issues = [];
+      if (r.breakdown.some(b=>b.score>0 && !hasEvidence(b.evidence)))
+        issues.push('部分评分点缺少可核对的原文，请对照作答');
+      if (r.reported !== null && Math.abs(r.reported-r.score)>0.001)
+        issues.push('模型报分与分项合计不同，已按评分点重算');
+      if (issues.length) it.reviewIssue = issues.join('；');
+    }
     it.aiScore=r.score;it.aiReason=r.reason;it.aiBreakdown=r.breakdown;it.aiCertainty=r.certainty;
   };
   if (q.pointPlan?.length && !initial.issue) apply(initial);
-  if (initial.issue) it.reviewIssue=initial.issue;
-  const risk=it.uncertain || initial.issue || it.scoreConflict || it.confidence<0.75 ||
+  if (initial.issue) {
+    it.invalidPlan=!!q.pointPlan?.length;
+    it.reviewIssue=initial.issue;
+  }
+  const risk=it.reviewIssue || it.uncertain || initial.issue || it.scoreConflict || it.confidence<0.75 ||
     (initial.certainty!=null && initial.certainty<.75) || (initial.score===0 && String(it.answer||'').length>10);
   if (channel.reviewMode!=='strict' && !(channel.reviewMode==='balanced' && risk)) return;
   it.assessments=[{...initial,role:'初评'}];

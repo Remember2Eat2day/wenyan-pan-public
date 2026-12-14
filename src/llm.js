@@ -375,7 +375,7 @@ function extractJson(text, opts = {}) {
     if (half !== s) out.push(half.replace(/,\s*([}\]])/g, '$1'));
     // 外层 [ { ... } ] 包裹
     out.push(s.replace(/^\[\s*/, '').replace(/\s*\]$/, ''));
-    // 字符串内裸半角双引号 → 转义（1.2.28）：只有助手链路开启，阅卷链路候选顺序不变。
+    // 字符串内裸半角双引号 → 转义（1.2.28）：由调用方按需开启。
     if (opts.repairBareQuotes) {
       const bare = escapeBareQuotesInStrings(s);
       if (bare.fixed > 0) {

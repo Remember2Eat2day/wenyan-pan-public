@@ -52,9 +52,11 @@ function check(name, ok, detail) {
   const page = list.find((x) => x.type === 'page' && x.url.indexOf(APP_URL) >= 0) || list.find((x) => x.type === 'page');
   const c = await Cdp.connect(page.webSocketDebuggerUrl);
   await c.send('Runtime.enable'); await c.send('Page.enable');
-  await c.send('Page.navigate', { url: APP_URL });
+  const fresh=new URL(APP_URL);
+  fresh.searchParams.set('layoutTest',String(Date.now()));
+  await c.send('Page.navigate', { url: fresh.href });
   for (let i = 0; i < 40; i++) {
-    if (await c.eval(`document.readyState==='complete' && typeof state!=='undefined'`)) break;
+    if (await c.eval(`location.href===${JSON.stringify(fresh.href)} && document.readyState==='complete' && typeof state!=='undefined'`)) break;
     await new Promise(r => setTimeout(r, 250));
   }
   await new Promise(r => setTimeout(r, 400));
@@ -92,7 +94,10 @@ function check(name, ok, detail) {
     document.querySelector('.omr-group[data-omr-fold="answers"]').open = false;
     return true;
   })()`);
-  await new Promise(r => setTimeout(r, 120)); // toggle 事件异步派发，等它落盘
+  for (let i=0;i<40;i++) {
+    if(await c.eval(`JSON.parse(localStorage.getItem('answer-sheet-grader.omr-folds')||'{}').align===true`))break;
+    await new Promise(r=>setTimeout(r,100));
+  }
   const mem = JSON.parse(await c.eval(`(function(){
     var stored = JSON.parse(localStorage.getItem('answer-sheet-grader.omr-folds') || '{}');
     return JSON.stringify({ storedAlign: stored.align, storedAnswers: stored.answers });

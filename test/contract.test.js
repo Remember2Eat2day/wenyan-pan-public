@@ -1589,7 +1589,7 @@ t('助手纯文字回复原样展示，不再只显示占位文案', () => {
   assert.ok(assistantJs.indexOf('let structured = null;') >= 0, '结构化草稿仍只在解析成功时生成');
 });
 
-t('助手裸引号修复与逐字段抢救（1.2.28）：只影响助手链路', () => {
+t('助手与判分可修复裸引号，其他接口维持原解析策略', () => {
   const assistantJs = fs.readFileSync(path.join(ROOT, 'src', 'assistant.js'), 'utf8');
   const llmJs = fs.readFileSync(path.join(ROOT, 'src', 'llm.js'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
@@ -1597,8 +1597,8 @@ t('助手裸引号修复与逐字段抢救（1.2.28）：只影响助手链路',
     && llmJs.indexOf('if (opts.repairBareQuotes)') >= 0,
     'extractJson 需支持可选的裸引号转义修复');
   assert.ok(assistantJs.indexOf('repairBareQuotes: true') >= 0, '助手解析必须启用该修复');
-  // 阅卷/知识点/机读/题号定位/参考答案一律不传该选项，行为逐字不变
-  ['pipeline.js', 'knowledge.js', 'omr-locate.js', 'qid-detect.js', 'reference.js'].forEach((f) => {
+  assert.ok(fs.readFileSync(path.join(ROOT,'src','pipeline.js'),'utf8').includes('parseGradingJson(res2.content)'), '判分必须使用受限的解析回退');
+  ['knowledge.js', 'omr-locate.js', 'qid-detect.js', 'reference.js'].forEach((f) => {
     const src = fs.readFileSync(path.join(ROOT, 'src', f), 'utf8');
     assert.ok(src.indexOf('repairBareQuotes') < 0, f + ' 不应启用裸引号修复');
   });

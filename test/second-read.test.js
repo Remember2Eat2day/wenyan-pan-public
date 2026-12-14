@@ -27,3 +27,37 @@ test('均衡只复核风险项，失败保留初评且标明',async()=>{
  assert.ok(it.reviewIssue);
  assert.equal(it.aiScore,3);
 });
+
+test('低置信或声明不确定的作答要进入待核清单',()=>{
+ const {gradeSheet}=require('../src/grader');
+ for(const flags of [{confidence:.2},{confidence:1,uncertain:true}]){
+  const r=gradeSheet([{id:'1',type:'ai',points:2}],[{qid:'1',answer:'甲',aiScore:2,...flags}]).results[0];
+  assert.ok(r.needsAttention);
+ }
+});
+test('缺失评分点分数不能被转换成真实零分',()=>{
+ const bd=require('../src/pipeline').normalizeBreakdown(points.map((p,i)=>i?p:{name:'甲'}));
+ assert.ok(compute(q,bd).error);
+});
+test('评分点原文不匹配或总分被重算时提醒核对',async()=>{
+ const question={id:'1',points:2,pointPlan:[{name:'甲',max:2}]};
+ for (const [score,evidence] of [[2,'乙'],[1,'甲']]){
+  const it={answer:'甲',aiScore:score,aiBreakdown:[{name:'甲',score:2,evidence}]};
+  await assess(question,it,{},null);
+  assert.equal(it.aiScore,2);assert.ok(it.reviewIssue);
+ }
+});
+test('判分结果带未转义引文仍能找回完整题号和分数',()=>{
+ const raw='{"results":[{"qid":"1","score":2,"reason":"写了"朝聘"一词"}]}';
+ const parse=require('../src/pipeline').parseGradingJson;
+ assert.deepEqual(parse(raw).results[0],{qid:'1',score:2,reason:'写了"朝聘"一词',uncertain:true,repaired:true});
+ assert.equal(parse('{"results":[{"qid":"1","score":0}]}').results[0].repaired,undefined);
+});
+
+test('允许带引号的多段真实证据，拒绝夹带不存在的原文',async()=>{
+ for(const evidence of ['「甲」及「乙」','“甲”','「甲」及「丙」','编造「甲」']){
+  const it={answer:'甲与乙',aiScore:2,aiBreakdown:[{name:'点',score:2,evidence}]};
+  await assess({points:2,pointPlan:[{name:'点',max:2}]},it,{},null);
+  assert.equal(!!it.reviewIssue,/丙|编造/.test(evidence));
+ }
+});

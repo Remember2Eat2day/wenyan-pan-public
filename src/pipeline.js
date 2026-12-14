@@ -11,7 +11,7 @@
 
 const { callChat, extractJson, salvageResultItems, describeJsonFailure, LlmError } = require('./llm');
 const { buildAiGradingMessages, buildDeductionMessages, buildRegionOcrMessages, buildRegionPlainOcrMessages, buildIdentityPlainOcrMessages, visualModeOf } = require('./prompts');
-const { gradeSheet } = require('./grader');
+const { gradeSheet, earnedScore } = require('./grader');
 const { demoOcr, demoAiGrade, demoDeduction, demoRegionOcr } = require('./demo');
 const { ensureRubric, mentionsDeduction } = require('./rubric');
 const { buildQidIndex, matchQid, parseQid, normalizeQid, QID_MODE_TEXT } = require('./qid');
@@ -332,13 +332,24 @@ function normalizeItems(rawItems, questions) {
 }
 
 /** 规整 AI 返回的判分明细。 */
+// 仅在没有取得完整结果列表时尝试修复正文里的裸引号。
+function parseGradingJson(text) {
+  const first = extractJson(text);
+  if (Array.isArray(first?.results)) return first;
+  const repaired = extractJson(text,{repairBareQuotes:true,preferredKeys:['results']});
+  if (!Array.isArray(repaired?.results)) return first;
+  return {...repaired,results:repaired.results.map(row=>row && typeof row==='object'
+    ? {...row,uncertain:true,repaired:true} : row)};
+}
+
 function normalizeBreakdown(raw) {
   if (!Array.isArray(raw)) return null;
   const out = raw
     .filter((b) => b && (b.name || b.note))
     .map((b) => ({
       name: String(b.name || '').trim(),
-      score: Number.isFinite(Number(b.score)) ? Number(b.score) : 0,
+      score: earnedScore(b.score),
+      evidence: typeof b.evidence === 'string' ? b.evidence.trim() : '',
       max: Number.isFinite(Number(b.max)) ? Number(b.max) : 0,
       note: String(b.note || '').trim()
     }));
@@ -1469,7 +1480,7 @@ async function analyzeSheet(params) {
               pushLog(`主观题判分失败（${err.code || 'ERROR'}：${err.message}），相关题按 0 分计并附提示`);
               continue;
             }
-            const parsed2 = extractJson(res2.content);
+            const parsed2 = parseGradingJson(res2.content);
             // 兜底：模型只回单个 {qid,score,...} 对象（未包 results 数组）时也采纳
             let list = parsed2 && Array.isArray(parsed2.results) ? parsed2.results
               : (parsed2 && parsed2.qid !== undefined ? [parsed2] : []);
@@ -1492,6 +1503,7 @@ async function analyzeSheet(params) {
             }
             for (const {r,it} of gradeMatches(list, items, items2.map(t => t.question), 'score', pushLog)) {
               if (it && r.score !== undefined) {
+                if (r.repaired) it.reviewIssue = '模型返回的引号格式异常，已尝试修复，请核对分数与原文';
                 it.aiScore = r.score; // 同上：保留原文，由 grader 统一解析并标注不可解析
                 it.aiReason = r.reason ? String(r.reason) : '';
                 it.uncertain = !!r.uncertain;
@@ -1518,8 +1530,8 @@ async function analyzeSheet(params) {
         const messages=buildAiGradingMessages({items:[{question:q,answer:it.answer,confidence:it.confidence}],
           globalNotes,materials,subject,stage,images:visualImages.filter(im=>im.qid===String(q.id))});
         const res=await callChat(c,messages,{signal,label,logger:pushLog,timeoutMs:c.timeoutMs,maxRetries:c.maxRetries});
-        const list=extractJson(res.content)?.results;
-        if(!Array.isArray(list)||list.length!==1||normalizeQid(list[0].qid)!==normalizeQid(q.id)) throw new Error('复评题号不一致');
+        const list=parseGradingJson(res.content)?.results;
+        if(!Array.isArray(list)||list.length!==1||list[0]?.repaired||normalizeQid(list[0].qid)!==normalizeQid(q.id)) throw new Error('复评题号不一致');
         return {...list[0],breakdown:normalizeBreakdown(list[0].breakdown)};
       });
     }
@@ -1678,7 +1690,7 @@ module.exports = {
   logUnmatchedQids,
   parseRegionNo,
   normalizeItems,
-  normalizeBreakdown,
+  normalizeBreakdown, parseGradingJson,
   mergeDuplicateItems,
   mergeAnswers,
   splitSubparts,

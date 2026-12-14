@@ -11560,8 +11560,9 @@ function renderScores() {
         (r.breakdown || []).forEach((b) => {
           const row = el('div', 'bd-row');
           row.appendChild(el('span', 'n', b.name || '得分点'));
-          row.appendChild(el('span', 's', `${b.score}/${b.max}`));
-          if (b.note) row.appendChild(el('span', 't', b.note));
+          row.appendChild(el('span', 's', b.score == null ? '待核' : `${b.score}/${b.max}`));
+          const detail = [b.evidence && '引用「' + b.evidence + '」', b.note].filter(Boolean).join('　');
+          if (detail) row.appendChild(el('span', 't', detail));
           list.appendChild(row);
         });
         if (r.deduction) {
