@@ -4215,7 +4215,17 @@ body:not(.dark) .confirm-card {
  * 「主色=可点」的语义不变；以后新增被抬起的卡也不需要再动这里。 */
 
 .wy-desk {width:min(850px,92vw); max-height:85vh; padding:24px; color:inherit; background:var(--panel,#fff); border:1px solid #8793a24d; border-radius:16px; box-shadow:0 12px 64px #16213230; overflow:auto}
-.wy-desk::backdrop {background:#0b1c3659}
+/* 2.3.0：原生 <dialog> 的遮罩补上全站统一的毛玻璃（此前只有半透明压暗，
+   复核抽检 / 综合分析 / 学生名册等二级窗是全场唯一没糊的浮层）。
+   --glass 在不支持 backdrop-filter / 减少动效环境自动为 none，退回纯压暗。 */
+.wy-desk::backdrop {background:#0b1c3659; -webkit-backdrop-filter:var(--glass); backdrop-filter:var(--glass)}
+/* 名册库窗口（2.3.0） */
+.wy-roster-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.wy-roster-info { color:var(--text-3); font-size:var(--fs-caption); margin-bottom:8px; }
+.wy-roster-sum { color:var(--text-2); font-size:var(--fs-caption); font-weight:var(--fw-semibold); margin-bottom:6px; }
+.wy-desk .wy-suspect { color:var(--warn); font-weight:var(--fw-semibold); }
+.wy-desk .wy-danger-text { color:var(--danger); font-weight:var(--fw-semibold); }
+.wy-desk .wy-suspect-input { border-color:var(--warn); background:color-mix(in srgb, var(--warn) 7%, var(--panel)); }
 .wy-desk header,.wy-line {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .wy-desk header {justify-content:space-between;margin-bottom:16px}
 .wy-desk :is(.btn,input,select),.calibration-body details .btn {margin:4px;max-width:100%}

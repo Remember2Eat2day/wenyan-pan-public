@@ -346,7 +346,9 @@
       }
     };
     qid.onchange=mode.onchange=draw;
-    d.append(mode,qid,' 抽检份数 ',count,button('刷新抽检',draw),button('核对名册',()=>WYRoster.open()),list);draw();
+    const ae=rosterActiveEntry();
+    d.append(mode,qid,' 抽检份数 ',count,button('刷新抽检',draw),
+      button(ae?('核对名册（'+ae.name+'）'):'核对名册',()=>WYRoster.open()),list);draw();
   }
   function analytics(){
     const a=WYReports.summary(),d=dialog('综合分析');
@@ -363,7 +365,11 @@
   $('#btnCalibration').after(button('复核与抽检',desk));
   $('#btnExportRules').after(button('评分点',points));
   $('#btnExportExcel').after(button('综合分析与导出',analytics));
-  $('#btnQidDetect').after(button('学生名册',()=>WYRoster.open()));
+  // 名册库（2.3.0）：按钮带 id 供 syncRosterBadges 更新「学生名册 · 三年三班」痕迹
+  const rosterBtn=button('学生名册',()=>WYRoster.open());
+  rosterBtn.id='btnRosterOpen';
+  $('#btnQidDetect').after(rosterBtn);
+  syncRosterBadges();
   if(!archiveApi())$('#dropzone').before(button('浏览器本地任务',backups));
   document.addEventListener('DOMContentLoaded',()=>{ for(const key of ['adaptiveEdges','alignTemplate']){
     const box=document.getElementById(key);

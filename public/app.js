@@ -16,6 +16,9 @@ const CHANNEL_PROFILE_LIMIT = 10;
 // 桌布壁纸（2.3.0）：图片单独存一个键，写满时只坏壁纸自己，不连坐 settings.v1 的其余配置。
 const WALL_KEY = 'answer-sheet-grader.wallpaper.v1';
 const WALL_MAX_CHARS = 1100000;   // dataURL 字符上限（≈800KB 原图）
+// 名册库（2.3.0）：独立存储键、跨考试共用；settings.v1 只记自动采纳开关。
+const ROSTER_LIB_KEY = 'answer-sheet-grader.roster-lib.v1';
+const ROSTER_LIB_MAX_CHARS = 1200000;
 // 配置指纹口径版本（1.3.0 起纳入接入信息，1.3.1 起纳入按题指定接入）：旧快照指纹与新版不可比，
 // 版本不符时跳过确认、静默刷新快照，免得每个历史任务首次续跑都平白弹一次。
 const FINGERPRINT_VERSION = 4;
@@ -138,6 +141,14 @@ const state = {
     lastScope: { stage: '', subject: '' }
   },
   currentTask: null,   // { id, examName, createdAt, updatedAt, imagesCleaned }
+  // ---- 学生名册库（2.3.0）----
+  // roster：当前生效名册的学生数组（消费者：核对窗 / reports / 任务快照），由 rosterLib 派生；
+  // rosterLib：本机名册条目 [{id,name,fileName,count,createdAt,students[]}]，跨考试共用；
+  // rosterActiveId：当前生效条目；rosterAutoAdopt：核对窗「自动采纳高置信疑似」开关（默认关）。
+  roster: [],
+  rosterLib: [],
+  rosterActiveId: '',
+  rosterAutoAdopt: false,
   // 阅卷口径锁定态（1.2.27，运行时）：导入确认后锁定，解锁修改期间临时可编辑。
   scopeLocked: false,
   scopeEditing: false,
@@ -859,6 +870,7 @@ function loadSettings() {
     if (saved.corrections) state.corrections = normalizeCorrections(saved.corrections);
     if (saved.theme) state.theme = saved.theme;
     if (typeof saved.accent === 'string' && saved.accent.trim()) state.accent = saved.accent.trim();
+    if (typeof saved.rosterAutoAdopt === 'boolean') state.rosterAutoAdopt = saved.rosterAutoAdopt;
     if (saved.stats && typeof saved.stats === 'object') {
       const s = saved.stats;
       state.stats.passLine = clampRatio(s.passLine, 0.6);
@@ -967,6 +979,8 @@ function loadSettings() {
   // 壁纸独立于 settings.v1 存（见 WALL_KEY），且要在 accent 恢复之后校验跟随态是否还有壁纸可跟
   loadWallpaper();
   applyWallpaper();
+  // 名册库独立键装载（2.3.0）：跨考试共用，不随任务清空
+  loadRosterLib();
 }
 
 // 答卷以任务内持久页 ID 关联；只在能唯一对应时迁移旧文件名键。
@@ -1107,6 +1121,7 @@ function saveSettings() {
       omr: { ...state.omr },
       theme: state.theme,
       accent: state.accent,
+      rosterAutoAdopt: !!state.rosterAutoAdopt,
       columnMode: state.columnMode,
       stats: { ...state.stats },
       updateUrl: String(state.updateUrl || '').trim(),
@@ -6624,7 +6639,9 @@ function requestImportCancel() {
 
 /** 新导入前把任务私有数据清空；调用方必须先 flush 旧任务快照。 */
 function resetTaskScopedData() {
-  state.roster=[];window.WYDesk?.reset();
+  // 名册库是全局资产（2.3.0）：新导入只清「关联」不清「名册」——rosterIdentity 随 files 一起消失，
+  // state.roster 重新指向当前生效名册即可。
+  window.WYDesk?.reset();syncRosterActive();
   destroyAllPdfDocs(); // 释放上一批 PDF 文档句柄，避免句柄/字节泄漏
   state.files = [];
   // 清空期间不再属于任何任务，避免延时写回把旧任务覆盖成空快照。
@@ -9454,6 +9471,130 @@ function pageInfoOf(file) {
   return { index: 1, total: 1, group: null };
 }
 
+/* ========================= 学生名册库（2.3.0） =========================
+ * 库存本机独立键（ROSTER_LIB_KEY），跨考试共用；「确认保存」写入的学号关联
+ * （rosterIdentity）仍是任务私有、随任务归档。state.roster 永远指向生效名册的
+ * students 数组——reports / absent / 快照等既有消费者零改动。
+ */
+function rosterActiveEntry() {
+  return (state.rosterLib || []).find((e) => e.id === state.rosterActiveId) || null;
+}
+
+function saveRosterLib() {
+  try {
+    const json = JSON.stringify({ list: state.rosterLib, activeId: state.rosterActiveId });
+    if (json.length > ROSTER_LIB_MAX_CHARS) {
+      toast('名册库接近本机上限，请先删除旧名册或只保留学号/姓名/班级列', 'err', 8000);
+      return false;
+    }
+    localStorage.setItem(ROSTER_LIB_KEY, json);
+    return true;
+  } catch (e) { storageWarn(); return false; }
+}
+
+function syncRosterActive() {
+  const e = rosterActiveEntry();
+  state.roster = e ? e.students : [];
+  syncRosterBadges();
+}
+
+function rosterSetActive(id) {
+  state.rosterActiveId = id || '';
+  syncRosterActive();
+  saveRosterLib();
+}
+
+function rosterAddEntry(students, fileName) {
+  const name = String(fileName || '').replace(/\.(csv|xlsx)$/i, '').trim().slice(0, 40) || ('名册 ' + (state.rosterLib.length + 1));
+  const entry = {
+    id: 'rs-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name, fileName: String(fileName || '').slice(0, 120),
+    count: students.length, createdAt: Date.now(), students
+  };
+  state.rosterLib.push(entry);
+  state.rosterActiveId = entry.id;
+  if (!saveRosterLib()) { state.rosterLib.pop(); state.rosterActiveId = state.rosterLib.length ? state.rosterLib[0].id : ''; syncRosterActive(); return null; }
+  syncRosterActive();
+  return entry;
+}
+
+function rosterRemoveEntry(id) {
+  const i = (state.rosterLib || []).findIndex((e) => e.id === id);
+  if (i < 0) return false;
+  state.rosterLib.splice(i, 1);
+  if (state.rosterActiveId === id) state.rosterActiveId = state.rosterLib.length ? state.rosterLib[0].id : '';
+  saveRosterLib();
+  syncRosterActive();
+  return true;
+}
+
+function rosterRenameEntry(id, name) {
+  const e = (state.rosterLib || []).find((x) => x.id === id);
+  if (!e) return false;
+  e.name = (String(name || '').trim().slice(0, 40)) || e.name;
+  saveRosterLib();
+  syncRosterActive();
+  return true;
+}
+
+/** 从独立键装载名册库；脏数据整条丢弃，activeId 失效自动落回首条。 */
+function loadRosterLib() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(ROSTER_LIB_KEY) || 'null'); } catch (e) { raw = null; }
+  if (raw && Array.isArray(raw.list)) {
+    state.rosterLib = raw.list.filter((e) => e && Array.isArray(e.students) && e.students.length
+      && e.students.every((p) => p && String(p.studentId || '').trim() && String(p.studentName || '').trim()))
+      .slice(0, 50).map((e, i) => ({
+        id: String(e.id || ('rs-' + (e.createdAt || i))),
+        name: String(e.name || '名册').slice(0, 40),
+        fileName: String(e.fileName || '').slice(0, 120),
+        count: e.students.length,
+        createdAt: Number(e.createdAt) || 0,
+        students: e.students.map((p) => ({
+          studentId: String(p.studentId).trim(),
+          studentName: String(p.studentName).trim(),
+          className: String(p.className || '').trim()
+        }))
+      }));
+    state.rosterActiveId = String(raw.activeId || '');
+    if (!state.rosterLib.some((e) => e.id === state.rosterActiveId)) {
+      state.rosterActiveId = state.rosterLib.length ? state.rosterLib[0].id : '';
+    }
+  }
+  syncRosterActive();
+}
+
+/** 旧任务快照名册 → 迁入库（按学号集合去重；库内已有同一批人就不再复制）。 */
+function rosterAdoptTaskCopy(students, label) {
+  if (!Array.isArray(students) || !students.length) return;
+  const clean = students.map((p) => ({
+    studentId: String((p && p.studentId) || '').trim(),
+    studentName: String((p && p.studentName) || '').trim(),
+    className: String((p && p.className) || '').trim()
+  })).filter((p) => p.studentId && p.studentName);
+  if (!clean.length) return;
+  const sig = clean.map((p) => p.studentId).sort().join('|');
+  if ((state.rosterLib || []).some((e) => e.students.map((p) => p.studentId).sort().join('|') === sig)) return;
+  const entry = {
+    id: 'rs-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name: String(label || '任务名册').slice(0, 40), fileName: '',
+    count: clean.length, createdAt: Date.now(), students: clean
+  };
+  state.rosterLib.push(entry);
+  state.rosterActiveId = entry.id;
+  saveRosterLib();
+  syncRosterActive();
+}
+
+/** 入口痕迹：工具条按钮显示当前名册名（未选时保持原文案）。 */
+function syncRosterBadges() {
+  const e = rosterActiveEntry();
+  const btn = document.getElementById('btnRosterOpen');
+  if (!btn) return;
+  btn.textContent = e ? ('学生名册 · ' + e.name) : '学生名册';
+  btn.setAttribute('aria-label', e ? ('学生名册，当前使用 ' + e.name + '，' + e.count + ' 人') : '学生名册');
+}
+
 /* ------------------------- 任务归档界面 ------------------------- */
 
 function renderArchiveStatus() {
@@ -10192,7 +10333,9 @@ async function handleArchiveTaskAction(btn) {
 
 function applyArchivedSnapshot(manifest) {
   const snap = manifest.snapshot || {};
-  state.roster=Array.isArray(snap.roster)?snap.roster:[];
+  // 名册库（2.3.0）：快照名册迁入全局库（同批人已有则跳过），不再整份替换全局状态
+  if (Array.isArray(snap.roster) && snap.roster.length) rosterAdoptTaskCopy(snap.roster, '任务名册');
+  else syncRosterActive();
   const doc = window.document;
   const setVal = (sel, v) => { const e = doc.querySelector(sel); if (e) e.value = v; };
   const setChk = (sel, v) => { const e = doc.querySelector(sel); if (e) e.checked = !!v; };

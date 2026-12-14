@@ -3834,7 +3834,46 @@ t('进入标注/机读页签时底稿跟随当前查看的份', () => {
     '旧档缺 page 字段要归一，升级行为不变');
 });
 
-/* ---------------- 桌布壁纸与跟随主题色（2.3.0） ---------------- */
+/* ---------------- 名册库与模糊匹配（2.3.0） ---------------- */
+console.log('\n[名册库 / 疑似建议 / 二级窗毛玻璃]');
+t('名册库：独立存储键、增删改切换、快照迁移、按钮痕迹', () => {
+  assert.ok(js.includes("const ROSTER_LIB_KEY = 'answer-sheet-grader.roster-lib.v1'"), '名册库要有独立存储键');
+  ['function rosterAddEntry', 'function rosterRemoveEntry', 'function rosterRenameEntry',
+    'function rosterSetActive', 'function rosterAdoptTaskCopy', 'function loadRosterLib', 'function syncRosterBadges']
+    .forEach((f) => assert.ok(js.includes(f), 'app.js 缺少 ' + f));
+  assert.ok(js.includes('loadRosterLib();'), 'loadSettings 要装载名册库');
+  assert.ok(js.includes('rosterAutoAdopt: !!state.rosterAutoAdopt,'), '开关随 settings.v1 持久化');
+  assert.ok(js.indexOf('state.roster=[];window.WYDesk?.reset();') < 0,
+    '新导入不再清空名册（库是全局资产，清的是任务内关联）');
+  assert.ok(js.includes("rosterAdoptTaskCopy(snap.roster"), '旧快照名册要迁入库');
+  const deskSrc = fs.readFileSync(path.join(ROOT, 'public', 'desk.js'), 'utf8');
+  assert.ok(deskSrc.includes("rosterBtn.id='btnRosterOpen'") && deskSrc.includes('syncRosterBadges();'),
+    '工具条按钮要带 id 并同步名册名痕迹');
+  assert.ok(deskSrc.includes('核对名册（'), '抽检窗按钮要显示当前名册名');
+});
+t('模糊匹配只给建议，签名兼容，护栏齐备', () => {
+  const rjs = fs.readFileSync(path.join(ROOT, 'public', 'roster.js'), 'utf8');
+  assert.ok(rjs.includes('window.WYRoster = {open, absent, identity, parseCsv, read, preview, apply, current,')
+    && rjs.includes('normName, nameScore, idRescue, suggestFor, editDistance'), '纯函数要导出');
+  assert.ok(rjs.includes('function apply(roster,groups,choices)'), 'apply 签名必须保持旧版（位置数组）');
+  assert.ok(rjs.includes('function preview(roster, groups, autoAdopt)'), 'preview 增第三参且默认关');
+  assert.ok(rjs.includes('if (len <= 2) return isConfuseDiff(a, b) ? 2 : 0;'), '两字名只认形近单字差');
+  assert.ok(rjs.includes('recId.length < 4'), '过短学号不做形近救回');
+  assert.ok(rjs.includes('if (uniq.length > 1) return { ambiguous: uniq.length };'), '多候选不猜，交班级收窄');
+  assert.ok(rjs.includes('if (!p && (status===\'未匹配\' || status===\'缺少学号\'))'), '疑似只在学号未精确命中时尝试');
+  assert.ok(rjs.includes('＋ 上传新名册') && rjs.includes('button(\'改名\'') && rjs.includes("button('删除'"),
+    '窗口要有上传/改名/删除');
+  assert.ok(rjs.includes('再点一次确认删除'), '删除必须二次确认');
+  assert.ok(rjs.includes('上传即入库留痕'), '上传即入库（修「没有痕迹」的根因）');
+});
+t('二级窗遮罩补上全站统一毛玻璃', () => {
+  const cssNow = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const rule = cssNow.slice(cssNow.indexOf('.wy-desk::backdrop'), cssNow.indexOf('.wy-roster-bar'));
+  assert.ok(rule.includes('backdrop-filter:var(--glass)'), 'wy-desk::backdrop 必须带 --glass 模糊');
+  assert.ok(rule.includes('-webkit-backdrop-filter:var(--glass)'), '需带 -webkit- 前缀');
+});
+
+/* ---------------- 桌布壁纸与跟随主题色（2.2.1） ---------------- */
 console.log('\n[桌布壁纸与跟随取色]');
 t('壁纸 DOM 层与设置控件齐备，默认全隐', () => {
   ['#wallpaper', '#wallDim', '#wallBlock', '#btnWallpaperPick', '#btnWallpaperRemove',
