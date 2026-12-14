@@ -1719,6 +1719,14 @@ body.printing-cards #wallpaper, body.printing-cards #wallDim { display: none !im
 .align-block .field-hint { display: block; margin-top: 6px; line-height: 1.5; }
 .align-block .btn-row { margin: 6px 0; }
 .anno-pages { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+/* 多页底稿（2.2.2）：机读工具条与题号弹窗里的页签条复用 anno-page 皮肤，只需微调占位 */
+.omr-pages { margin: 2px 0 0; }
+.qid-pages { margin: 0 0 8px; }
+.qid-region-page {
+  flex: 0 0 auto; font-size: var(--fs-micro); color: var(--text-3);
+  background: var(--panel-3); border-radius: 4px; padding: 1px 5px;
+}
+.omr-page-hint { pointer-events: none; }
 .anno-page {
   border: 1px solid var(--border); background: var(--panel-2); color: var(--text-2);
   border-radius: var(--radius-sm); padding: 3px 10px; cursor: pointer; font-size: var(--fs-caption);

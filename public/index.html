@@ -245,6 +245,7 @@
                 <select id="annoSheetSel"></select>
               </label>
               <div class="anno-pages" id="annoPages"></div>
+              <span class="muted" id="annoPageLabel" hidden></span>
             </div>
             <div class="anno-group">
               <h4>身份信息区（年级 / 班级 / 姓名） <span class="info-tip" tabindex="0" role="note" data-tip="框选学生填写年级、班级、姓名的那一块；只用于识别身份，不参与题目判分，会随模板一起保存和套用。"></span></h4>
@@ -440,7 +441,9 @@
 
           <div class="omr-stage-col">
             <div class="anno-toolbar">
-              <span class="muted"><span id="omrGridKind">填涂区</span>：<b id="omrGridStat">未框选</b> <b class="omr-count-warn" id="omrCountWarn" hidden></b> <span class="info-tip" id="omrGridTip" tabindex="0" role="note" data-tip="每框一块会问这块有几题、分几栏；按框选顺序累加题号。各块题数合计应等于题目数量，不一致会标红提醒。点已框的区域可重新设置。"></span></span>
+              <span class="muted"><span id="omrGridKind">填涂区</span>：<b id="omrGridStat">未框选</b> <b class="omr-count-warn" id="omrCountWarn" hidden></b> <span class="info-tip" id="omrGridTip" tabindex="0" role="note" data-tip="每框一块会问这块有几题、分几栏；按框选顺序累加题号。各块题数合计应等于题目数量，不一致会标红提醒。点已框的区域可重新设置。多页答题卡：先切到答案表所在页再框，块会记住自己所在页。"></span></span>
+              <div class="anno-pages omr-pages" id="omrPages" hidden></div>
+              <span class="muted" id="omrPageLabel" hidden></span>
               <span class="sep"></span>
               <button class="btn btn-ghost btn-sm" data-stage-zoom="out" data-zoom-scope="omr" title="缩小机读区视图（Ctrl+滚轮缩放，按住空格拖拽平移）"><svg class="ico ico-btn" aria-hidden="true"><use href="#i-minus"></use></svg>视图</button>
               <span class="zoom-stack"><span class="zoom-label" id="omrZoomLabel">100%</span><span class="zoom-hint" title="按住 Ctrl 滚轮缩放，空格拖拽平移">Ctrl+滚轮</span></span>
@@ -1482,7 +1485,11 @@
   <div class="modal-card task-group-action-card" role="dialog" aria-modal="true" aria-labelledby="omrRegionTitle">
     <h3 id="omrRegionTitle">这块填涂区包含几道题？</h3>
     <p class="muted" id="omrRegionSummary"></p>
-    <label class="field">
+    <label class="field" id="omrRegionPageRow" hidden>
+      <span>本块在第几页 <small>（跨页卡按答案表实际位置选）</small></span>
+      <select id="omrRegionPage"></select>
+    </label>
+<label class="field">
       <span>本块题数</span>
       <input type="number" id="omrRegionQCount" min="1" max="100" step="1" value="5" />
     </label>
@@ -1676,6 +1683,8 @@
     <h3>识别题号并生成题目 <span class="info-tip" tabindex="0" role="note" data-tip="按选择顺序逐框识别。每框覆盖一组题号；若只有（1）（2）这类裸小问，请在下方补对应大题号。"></span></h3>
     <div class="qid-detect-body">
       <div class="qid-detect-canvas">
+        <!-- 多页卡的页签条（2.2.2）：切页不换任务，只换底图；已框区域按页保留。单页自动隐藏。 -->
+        <div class="anno-pages qid-pages" id="qidPages" hidden></div>
         <div class="qid-crop-wrap" id="qidCropWrap">
           <img id="qidCropImg" alt="题号区域框选底图" />
           <div class="qid-crop-overlay" id="qidCropOverlay" hidden>

@@ -1840,7 +1840,8 @@ t('单份答题卡重新阅卷：只处理选中一份、旧成绩失败可恢�
 t('模块页签状态独立：切换后按各自停留页签恢复并渲染当前页签', () => {
   assert.ok(js.indexOf("ui: { panes: { intake: 'gallery', grading: 'cards' } }") >= 0, 'state.ui.panes 需按模块独立记录页签');
   assert.ok(js.indexOf('const PANE_RENDERERS = {') >= 0, '需有模块→页签→渲染函数映射');
-  ['gallery: () => { renderIntakeGallery(); }', 'annotate: () => { renderAnnotate(); }', 'omr: () => { renderOmr(); }',
+  // 2.2.2：标注/机读入口多了「底稿跟随当前查看份」同步钩子，断言跟着最新钩子写法走。
+  ['gallery: () => { renderIntakeGallery(); }', 'annotate: () => { syncAnnoToActiveSheet(); renderAnnotate(); }', 'omr: () => { syncOmrToActiveSheet(); renderOmr(); }',
     'cards: () => { renderSheetList(); renderPreview(); renderOcr(); }', 'scores: () => { renderScores(); }',
     'stats: () => { renderStats(); }'].forEach((frag) => {
     assert.ok(js.indexOf(frag) >= 0, '缺少页签渲染钩子：' + frag);
@@ -3794,6 +3795,39 @@ t('新增样式只用设计令牌', () => {
     '判错要成色块底色，不能只把字母染红');
   assert.ok(/\.omr-cell\.miss \{[^}]*color-mix\(in srgb, var\(--danger\) 20%/.test(css),
     '没认到要比判错再重一档，两者靠深浅区分');
+});
+
+/* ---------------- 多页底稿联动（2.2.2） ---------------- */
+console.log('\n[多页底稿：舞台切页 / 底稿联动]');
+t('多页页签 DOM 齐备且默认隐藏', () => {
+  ['#qidPages', '#omrPages', '#omrPageLabel', '#annoPageLabel', '#omrRegionPage', '#omrRegionPageRow'].forEach((id) => {
+    assert.ok(html.includes('id="' + id.slice(1) + '"'), 'index.html 缺少 ' + id);
+  });
+  assert.ok(html.includes('id="omrPages" hidden') && html.includes('id="qidPages" hidden'), '单页卡不得出现空页签条');
+});
+t('机读舞台按页取图，不再写死首页', () => {
+  assert.ok(js.includes('function omrStageFile') && js.includes('function omrStagePage'), '缺少按页取图函数');
+  assert.ok(js.includes('const f = omrStageFile();'), 'renderOmrStage 必须按页取底图');
+  assert.ok(js.includes('if (rp !== pageNow) return;'), '填涂块叠加要按当前页过滤');
+  assert.ok(js.includes('if ((range.page || 1) !== pageNow) return;'), '采样框要按当前页过滤');
+  assert.ok(js.includes('if (pageNow && (range.page || 1) !== pageNow) return;'), '手写格子框要按当前页过滤');
+});
+t('块设置弹窗可选所在页，新建/编辑都落 page', () => {
+  assert.ok(js.includes("$('#omrRegionPage')"), '弹窗要读页码下拉');
+  assert.ok(js.includes('page: pg, part: state.omr.regions.length + 1'), '新建块必须记所选页');
+  assert.ok(js.includes('optionCount: oc, page: pg, locatedBoxes: null'), '编辑块改页要生效');
+});
+t('题号识别弹窗可切页且逐区按页裁图', () => {
+  assert.ok(js.includes('async function qidSwitchPage'), '弹窗要有切页函数');
+  assert.ok(js.includes('page: qidDetectState.page,'), '框选区域要记当前页');
+  assert.ok(js.includes('const pageFile = qidSheetFile(region.page || qidDetectState.page || 1);'),
+    '识别要按区域所在页取高清图');
+});
+t('进入标注/机读页签时底稿跟随当前查看的份', () => {
+  assert.ok(js.includes('annotate: () => { syncAnnoToActiveSheet(); renderAnnotate(); }'), '标注入口要同步');
+  assert.ok(js.includes('omr: () => { syncOmrToActiveSheet(); renderOmr(); }'), '机读入口要同步');
+  assert.ok(js.includes("state.omr.page = Math.max(1, Math.round(Number(state.omr.page) || 1));"),
+    '旧档缺 page 字段要归一，升级行为不变');
 });
 
 /* ---------------- 桌布壁纸与跟随主题色（2.3.0） ---------------- */

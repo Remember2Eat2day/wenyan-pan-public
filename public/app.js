@@ -108,6 +108,7 @@ const state = {
     grid: null,       // 兼容旧版单块填涂区；新版以 regions 为准
     regions: [],      // 有序填涂区 [{id,page,part,x,y,w,h,locatedBoxes}]
     groupId: null,    // 当前作为定位底稿的答题卡
+    page: 1,          // 舞台当前显示/框选的第几页（多页卡；2.2.2 前恒为首屏第 1 页）
     preview: [],      // 最近一次识别预览
     locatedBoxes: null, // 视觉模型自动定位的采样框（0~1，相对填涂区图）；为 null 时用手动网格
     layoutPreset: 'columns3x5',
@@ -942,6 +943,8 @@ function loadSettings() {
   if (!('locatedBoxes' in state.omr)) state.omr.locatedBoxes = null;
   // 手写表格是后加模式，默认关在填涂框上，老档案行为不变。
   if (state.omr.mode !== 'hand' && state.omr.mode !== 'bubble') state.omr.mode = 'bubble';
+  // 多页底稿的当前页（2.2.2）：非法值归 1，老档案没有该字段时行为与旧一致。
+  state.omr.page = Math.max(1, Math.round(Number(state.omr.page) || 1));
   if (!Number.isFinite(Number(state.omr.selQid)) || Number(state.omr.selQid) < 0) state.omr.selQid = 0;
   if (state.omr.filter !== 'warn') state.omr.filter = 'all';
   state.omr.questionCount = Math.max(1, Math.min(100, Number(state.omr.questionCount) || 15));
@@ -2724,8 +2727,10 @@ const MODULE_TITLE = {
 const PANE_RENDERERS = {
   intake: {
     gallery: () => { renderIntakeGallery(); },
-    annotate: () => { renderAnnotate(); },
-    omr: () => { renderOmr(); }
+    // 2.2.2：进入标注/机读页签时底稿跟随正在查看的那一份那一页——
+    // 修「各界面永远显示第一份第一页」的误导根源（页签入口才同步，页内操作不抢）。
+    annotate: () => { syncAnnoToActiveSheet(); renderAnnotate(); },
+    omr: () => { syncOmrToActiveSheet(); renderOmr(); }
   },
   grading: {
     cards: () => { renderSheetList(); renderPreview(); renderOcr(); },
@@ -7084,6 +7089,69 @@ function omrGroup() {
   return groups.find((g) => g.id === state.omr.groupId) || groups[0] || null;
 }
 
+/**
+ * 多页底稿三件套（2.2.2 补漏洞）：
+ *   omrStageFile    —— 机读舞台当前该显示哪一页（此前硬编码 files[0]，答案表在第 2 页时根本框不了）；
+ *   renderPageTabs  —— 页签条公用渲染（机读舞台与题号弹窗共用 anno-page 样式）；
+ *   syncAnno/syncOmr —— 进入页签时底稿跟随「正在查看的那一份」，不再永远停在第一份第一页。
+ */
+/** 机读舞台当前页（clamp 到该份卡的真实页数；旧档案缺 page 字段按第 1 页）。 */
+function omrStagePage() {
+  const g = omrGroup();
+  const n = g && g.files ? g.files.length : 0;
+  const p = Math.round(Number(state.omr.page) || 1);
+  return Math.min(Math.max(1, p), Math.max(1, n));
+}
+
+/** 阅卷进行中 / 识别题号进行中：页签条暂不可点，防止中途换底图串位。 */
+function qidOrOmrBusy() { return !!(state.running || qidDetectState.busy); }
+
+function omrStageFile() {
+  const g = omrGroup();
+  if (!g || !g.files || !g.files.length) return null;
+  const p = omrStagePage();
+  return g.files[p - 1];
+}
+
+function renderPageTabs(box, count, current, onPick, disabled) {
+  if (!box) return;
+  box.innerHTML = '';
+  box.hidden = count < 2;
+  if (count < 2) return;
+  for (let i = 1; i <= count; i++) {
+    const b = el('button', 'anno-page' + (i === current ? ' active' : ''), '第 ' + i + ' 页');
+    b.type = 'button';
+    if (disabled) b.disabled = true;
+    b.addEventListener('click', () => { if (!disabled && i !== current) onPick(i); });
+    box.appendChild(b);
+  }
+}
+
+/** 进入「选择题批改」页签：底稿与页码跟随正在查看的那一份（仅页签入口调用，不干扰页内手选）。 */
+function syncOmrToActiveSheet() {
+  const f = activeFile();
+  if (!f) return;
+  const g = buildAllGroups().find((x) => x.files.indexOf(f) >= 0);
+  if (!g) return;
+  state.omr.groupId = g.id;
+  state.omr.page = g.files.indexOf(f) + 1;
+}
+
+/** 进入「答题区标注」页签：底稿跟随正在查看的那一份，页码停在它所在页。 */
+function syncAnnoToActiveSheet() {
+  const f = activeFile();
+  if (!f) return;
+  const g = buildAllGroups().find((x) => x.files.indexOf(f) >= 0);
+  if (!g) return;
+  if (state.annotate.groupId !== g.id) {
+    state.annotate.groupId = g.id;
+    state.annotate.page = g.files.indexOf(f) + 1;
+    state.annotate.selectedId = null;
+  } else {
+    state.annotate.page = Math.max(1, Math.min(g.files.length, Number(state.annotate.page) || 1));
+  }
+}
+
 function omrSetNotice(msg, kind) {
   const n = $('#omrNotice');
   if (!n) return;
@@ -7166,8 +7234,10 @@ function setOmrMode(mode) {
   const next = mode === 'hand' ? 'hand' : 'bubble';
   if (state.omr.mode === next) return;
   state.omr.mode = next;
-  if (next === 'hand' && state.activeFileId && buildAllGroups().some((g) => g.id === state.activeFileId)) {
-    state.omr.groupId = state.activeFileId;
+  // 切到手写表格：底稿/页码跟随正在查看的那一页（此前只认首页 id，多页卡会停错页）。
+  if (next === 'hand' && state.activeFileId) {
+    const g = buildAllGroups().find((x) => x.files.some((f) => f.id === state.activeFileId));
+    if (g) { state.omr.groupId = g.id; state.omr.page = Math.max(1, g.files.findIndex((f) => f.id === state.activeFileId) + 1); }
   }
   saveSettings();
   renderOmr();
@@ -7519,7 +7589,24 @@ function renderOmrStage() {
   const empty = $('#omrStageEmpty');
   if (!stage || !wrap || !img || !overlay) return;
   const g = omrGroup();
-  const f = g && g.files && g.files[0];
+  // 舞台跟随页码（2.2.2）：多页卡可在页签条上切到第 2/3 页框答案表，不再锁死首页。
+  renderPageTabs($('#omrPages'), g && g.files ? g.files.length : 0, omrStagePage(), (p) => {
+    state.omr.page = p;
+    if (state.omr.mode === 'hand') {
+      const ff = g.files[p - 1];
+      if (ff) state.activeFileId = ff.id;   // 手写模式底图语义=正在看的卡，页码同步选中态
+      if (ff && !ff.dataUrl) { ensurePreviewData(ff, () => renderOmr()); }
+    }
+    renderOmr();
+    saveSettings();
+  }, qidOrOmrBusy());
+  const lbl = $('#omrPageLabel');
+  if (lbl) {
+    const n = g && g.files ? g.files.length : 0;
+    lbl.hidden = n < 2;
+    if (n >= 2) lbl.textContent = '底图第 ' + omrStagePage() + ' / ' + n + ' 页';
+  }
+  const f = omrStageFile();
   if (!f || !f.dataUrl) {
     wrap.hidden = true;
     overlay.innerHTML = '';
@@ -7573,7 +7660,9 @@ function omrBlockRanges() {
     const range = {
       start: used + 1, count,
       columns: Math.max(1, Math.round(Number(r && r.columns) || 1)),
-      optionCount
+      optionCount,
+      // 页码透传：叠加层按页过滤、统计文案标页都读它（缺省第 1 页，旧档案行为不变）。
+      page: Math.max(1, Math.round(Number(r && r.page) || 1))
     };
     used += count;
     return range;
@@ -7610,10 +7699,14 @@ function renderOmrOverlay() {
   renderOmrCountWarn(ranges);
   if (stat) {
     stat.textContent = regions.length
-      ? `${regions.length} 块 · ` + ranges.map((r, i) => `第${i + 1}块 ${r.start}-${r.start + r.count - 1}题${r.columns > 1 ? `·${r.columns}栏` : ''}·${r.optionCount}选项`).join(' / ')
+      ? `${regions.length} 块 · ` + ranges.map((r, i) => `第${i + 1}块${r.page > 1 ? `·第${r.page}页` : ''} ${r.start}-${r.start + r.count - 1}题${r.columns > 1 ? `·${r.columns}栏` : ''}·${r.optionCount}选项`).join(' / ')
       : '未框选';
   }
+  const pageNow = omrStagePage();
   regions.forEach((g, i) => {
+    // 只画当前页的块；跨页时其他页的块不在这一页底图上，否则会错位重叠。
+    const rp = g.page || 1;
+    if (rp !== pageNow) return;
     const box = el('div', 'omr-grid-box');
     box.style.left = (g.x * 100) + '%';
     box.style.top = (g.y * 100) + '%';
@@ -7621,11 +7714,19 @@ function renderOmrOverlay() {
     box.style.height = (g.h * 100) + '%';
     const range = ranges[i];
     box.appendChild(el('span', 'anno-tag', range
-      ? `填涂区 ${i + 1}（${range.start}-${range.start + range.count - 1}题·${range.optionCount}选项）`
+      ? `填涂区 ${i + 1}（第 ${rp} 页·${range.start}-${range.start + range.count - 1}题·${range.optionCount}选项）`
       : `填涂区 ${i + 1}`));
     box.addEventListener('click', (e) => { e.stopPropagation(); openOmrRegionPrompt(i); });
     overlay.appendChild(box);
   });
+  // 当前页没有块、但其他页有：给一句明确提示，避免老师以为「框消失了」。
+  if (regions.length && !regions.some((g) => (g.page || 1) === pageNow)) {
+    const hint = el('div', 'omr-page-hint',
+      `第 ${pageNow} 页没有填涂区，切上方页签或换一页再框`);
+    hint.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);'
+      + 'background:var(--panel-3);color:var(--text-2);padding:8px 12px;border-radius:8px;font-size:var(--fs-caption)';
+    overlay.appendChild(hint);
+  }
   renderOmrSampleBoxes();
 }
 
@@ -7638,17 +7739,18 @@ function renderOmrSampleBoxes() {
   const regions = Array.isArray(state.omr.regions) ? state.omr.regions : [];
   const ranges = omrBlockRanges();
   if (!core || !regions.length) return;
-  const grp = omrGroup();
-  const f = grp && grp.files && grp.files[0];
+  const f = omrStageFile();
   if (!f) return;
   const cw = f.width || 1000, ch = f.height || 1400;
   const answers = omrPreviewRows();
+  const pageNow = omrStagePage();
   if (state.omr.mode === 'hand') {
-    renderOmrHandBoxes(layer, regions, ranges, cw, ch, answers);
+    renderOmrHandBoxes(layer, regions, ranges, cw, ch, answers, pageNow);
     return;
   }
   ranges.forEach((range, ri) => {
     const region = regions[ri];
+    if ((range.page || 1) !== pageNow) return;
     const letters = core.optionLetters(range.optionCount);
     const rects = core.resolveRects(range.count, range.optionCount, region, cw, ch,
       omrRegionLayout(range), region.locatedBoxes);
@@ -7676,12 +7778,13 @@ function renderOmrSampleBoxes() {
   });
 }
 
-/** 手写表格：把模型回传的格子框画在底图上，只用于对照原图复核，不参与判分。 */
-function renderOmrHandBoxes(layer, regions, ranges, cw, ch, answers) {
+/** 手写表格：把模型回传的格子框画在底图上，只用于对照原图复核，不参与判分。pageNow 时只画当前页。 */
+function renderOmrHandBoxes(layer, regions, ranges, cw, ch, answers, pageNow) {
   const selQid = Number(state.omr.selQid) || 0;
   let drawn = 0;
   regions.forEach((region, ri) => {
     const range = ranges[ri];
+    if (pageNow && (range.page || 1) !== pageNow) return;
     const boxes = region && Array.isArray(region.handBoxes) ? region.handBoxes : null;
     if (!range || !boxes) return;
     boxes.forEach((rc, qi) => {
@@ -7778,6 +7881,22 @@ function openOmrRegionPrompt(index, rect) {
   const regionOpt = editing ? Number(state.omr.regions[index].optionCount) : 0;
   const initialOpt = Number.isFinite(regionOpt) && regionOpt >= 2 ? regionOpt : state.omr.optionCount;
   oInput.value = String(Math.max(2, Math.min(8, initialOpt)));
+  // 本块所在页：单页卡隐藏该项（不给人添负担），多页卡默认当前舞台页。
+  const grp = omrGroup();
+  const pageCount = grp && grp.files ? grp.files.length : 1;
+  const pSel = $('#omrRegionPage');
+  const pRow = $('#omrRegionPageRow');
+  if (pRow) pRow.hidden = pageCount <= 1;
+  if (pSel && pageCount > 1) {
+    pSel.innerHTML = '';
+    for (let i = 1; i <= pageCount; i++) {
+      const o = document.createElement('option');
+      o.value = String(i); o.textContent = '第 ' + i + ' 页';
+      pSel.appendChild(o);
+    }
+    const curP = editing ? Math.max(1, Math.min(pageCount, Number(state.omr.regions[index].page) || 1)) : omrStagePage();
+    pSel.value = String(curP);
+  }
   if (summary) {
     const title = $('#omrRegionTitle');
     const hand = state.omr.mode === 'hand';
@@ -7785,10 +7904,10 @@ function openOmrRegionPrompt(index, rect) {
     summary.textContent = hand
       ? (editing
         ? `重新设置第 ${index + 1} 块的题数；题号会按新的顺序重新累加。`
-        : `总共 ${state.omr.questionCount} 题，已安排 ${used} 题，本块可填 1—${Math.max(1, state.omr.questionCount)} 题。手写表格整块一次识别，不需要设栏数和选项数。合计不符会标红提示，不会阻止保存。`)
+        : `总共 ${state.omr.questionCount} 题，已安排 ${used} 题，本块可填 1—${Math.max(1, state.omr.questionCount)} 题。手写表格整块一次识别，不需要设栏数和选项数。${pageCount > 1 ? '答案表在第几页就选第几页，' : ''}合计不符会标红提示，不会阻止保存。`)
       : (editing
         ? `重新设置第 ${index + 1} 块的题数、栏数与选项数；题号会按新的顺序重新累加。`
-        : `总共 ${state.omr.questionCount} 题，已安排 ${used} 题，本块可填 1—${Math.max(1, state.omr.questionCount)} 题；选项数默认继承全局设置，可单独改。合计不符会标红提示，不会阻止保存。`);
+        : `总共 ${state.omr.questionCount} 题，已安排 ${used} 题，本块可填 1—${Math.max(1, state.omr.questionCount)} 题；选项数默认继承全局设置，可单独改。${pageCount > 1 ? '填涂区在第几页就选第几页（跨页各块题号按顺序累加），' : ''}合计不符会标红提示，不会阻止保存。`);
   }
   modal.hidden = false;
   setTimeout(() => { qInput.focus(); qInput.select(); }, 0);
@@ -7811,12 +7930,19 @@ function applyOmrRegionConfirm() {
   const draft = omrRegionDraft;
   if (!draft) return;
   if (!Array.isArray(state.omr.regions)) state.omr.regions = [];
+  // 页码：弹窗里选了就用选的；没有选择项（单页卡）时新建用当前舞台页、编辑保持原页。
+  const grp = omrGroup();
+  const pageCount = grp && grp.files ? grp.files.length : 1;
+  const pSel = $('#omrRegionPage');
+  const pg = pSel && pageCount > 1
+    ? Math.max(1, Math.min(pageCount, Math.round(Number(pSel.value) || 1)))
+    : (draft.index >= 0 && state.omr.regions[draft.index] ? (state.omr.regions[draft.index].page || 1) : omrStagePage());
   if (draft.index >= 0 && state.omr.regions[draft.index]) {
-    Object.assign(state.omr.regions[draft.index], { questionCount: q, columns: c, optionCount: oc, locatedBoxes: null });
+    Object.assign(state.omr.regions[draft.index], { questionCount: q, columns: c, optionCount: oc, page: pg, locatedBoxes: null });
   } else if (draft.rect) {
     state.omr.regions.push({
       id: 'R' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-      page: 1, part: state.omr.regions.length + 1,
+      page: pg, part: state.omr.regions.length + 1,
       x: draft.rect.x, y: draft.rect.y, w: draft.rect.w, h: draft.rect.h,
       questionCount: q, columns: c, optionCount: oc, locatedBoxes: null
     });
@@ -7824,12 +7950,16 @@ function applyOmrRegionConfirm() {
   state.omr.regions.forEach((r, i) => { r.part = i + 1; });
   state.omr.grid = state.omr.regions.length ? Object.assign({}, state.omr.regions[0]) : null;
   state.omr.locatedBoxes = state.omr.regions.length === 1 ? (state.omr.regions[0].locatedBoxes || null) : null;
+  // 块落在别的页时舞台自动跟过去，让老师立刻看到刚框的块（避免「保存了却消失」的错觉）。
+  const saved = state.omr.regions[draft.index >= 0 ? draft.index : state.omr.regions.length - 1];
+  if (saved && (saved.page || 1) !== state.omr.page) state.omr.page = saved.page || 1;
   saveSettings();
-  renderOmrOverlay();
+  // 页码可能变了：整块舞台重渲染（换底图 + 重画叠加与采样框），不只是叠加层。
+  renderOmr();
   const ranges = omrBlockRanges();
   const last = ranges[ranges.length - 1];
-  closeOmrRegionPrompt({ questionCount: q, columns: c, optionCount: oc });
-  toast(last ? `已设置第 ${ranges.length} 块（第 ${last.start}-${last.start + last.count - 1} 题·${oc} 选项），可继续框选` : '填涂区已设置', 'ok');
+  closeOmrRegionPrompt({ questionCount: q, columns: c, optionCount: oc, page: pg });
+  toast(last ? `已设置第 ${ranges.length} 块（第 ${saved && saved.page > 1 ? saved.page + ' 页·' : ''}${last.start}-${last.start + last.count - 1} 题·${oc} 选项），可继续框选` : '填涂区已设置', 'ok');
 }
 
 function onOmrMouseUp() {
@@ -8423,6 +8553,14 @@ function renderAnnotate() {
         pageBox.appendChild(b);
       });
     }
+    pageBox.hidden = !(g && g.files.length > 1);
+  }
+  const albl = $('#annoPageLabel');
+  if (albl) {
+    const g2 = annoGroup();
+    const n2 = g2 && g2.files ? g2.files.length : 0;
+    albl.hidden = n2 < 2;
+    if (n2 >= 2) albl.textContent = '底稿第 ' + Math.min(state.annotate.page || 1, n2) + ' / ' + n2 + ' 页';
   }
 
   renderAnnoStage();
@@ -10848,6 +10986,11 @@ const QID_REGION_LIMIT = 12;
 
 const qidDetectState = {
   file: null,
+  // 多页支持（2.2.2）：弹窗打开时锁定「当前看的那一份」，区域内存页码，
+  // 页签切页只换底图——两份卷共 12 框额度不变，跨页的小问归并照旧按框选顺序。
+  sheetId: null,    // 所属答题卡（组 id＝首页文件 id）
+  page: 1,          // 当前底图页
+  pageCount: 1,
   regions: [],      // [{id, rect, baseHint, status, thumbStyle}]
   rect: null,       // 当前正在拖出的临时框（兼容旧逻辑）
   start: null,
@@ -10905,8 +11048,8 @@ function makeQidRegionId() {
 }
 
 /** 用预览图做区域缩略图；正式识别仍用高清原图裁剪。 */
-function qidThumbStyle(rect) {
-  const f = qidDetectState.file;
+function qidThumbStyle(rect, page) {
+  const f = qidSheetFile(page || qidDetectState.page);
   if (!f || !f.dataUrl || !rect) return '';
   const bw = 100 / Math.max(0.0001, rect.w);
   const bh = 100 / Math.max(0.0001, rect.h);
@@ -10923,9 +11066,12 @@ function renderQidRegionMarkers() {
   if (!host || !ov) return;
   host.innerHTML = '';
   const regions = qidDetectState.regions || [];
-  if (!regions.length && !qidDetectState.rect) { ov.hidden = true; return; }
+  const onPage = regions.filter((r) => (r.page || 1) === qidDetectState.page);
+  if (!onPage.length && !qidDetectState.rect) { ov.hidden = true; return; }
   ov.hidden = false;
+  // 序号仍是全局序号（识别按全局顺序），只是当前页的框画在当前底图上。
   regions.forEach((r, i) => {
+    if ((r.page || 1) !== qidDetectState.page) return;
     const m = el('div', 'qid-region-marker');
     m.style.left = (r.rect.x * 100) + '%';
     m.style.top = (r.rect.y * 100) + '%';
@@ -10950,9 +11096,12 @@ function renderQidRegionList() {
     row.dataset.regionId = r.id;
 
     const thumb = el('div', 'qid-region-thumb');
-    thumb.style.cssText = qidThumbStyle(r.rect);
-    thumb.title = '区域 ' + (i + 1) + ' 缩略图';
+    thumb.style.cssText = qidThumbStyle(r.rect, r.page || 1);
+    thumb.title = '区域 ' + (i + 1) + '（第 ' + (r.page || 1) + ' 页）缩略图';
     row.appendChild(thumb);
+    if ((r.page || 1) > 1 || qidDetectState.pageCount > 1) {
+      row.appendChild(el('span', 'qid-region-page', 'P' + (r.page || 1)));
+    }
 
     const base = document.createElement('input');
     base.type = 'text';
@@ -10996,6 +11145,39 @@ function renderQidRegionList() {
   renderQidRegionMarkers();
 }
 
+/** 弹窗内第 p 页对应的文件（组被删/重排时兜底回当前文件）。 */
+function qidSheetFile(p) {
+  const g = buildAllGroups().find((x) => x.id === qidDetectState.sheetId);
+  if (!g) return qidDetectState.file;
+  return g.files[Math.max(1, Number(p) || 1) - 1] || g.files[0] || qidDetectState.file;
+}
+
+function renderQidPagesBar() {
+  const box = $('#qidPages');
+  if (!box) return;
+  renderPageTabs(box, qidDetectState.pageCount, qidDetectState.page, (p) => { qidSwitchPage(p); }, qidDetectState.busy);
+}
+
+/** 弹窗内切页：PDF 懒页按需解码；已框区域按页保留，不会丢。 */
+async function qidSwitchPage(p) {
+  const f = qidSheetFile(p);
+  if (!f) return;
+  qidDetectState.page = p;
+  qidDetectState.file = f;
+  if (!f.dataUrl) {
+    const ready = await new Promise((resolve) => {
+      if (!ensurePreviewData(f, () => resolve(!!f.dataUrl))) return resolve(false);
+    });
+    if (!ready || !f.dataUrl) qidSetNotice('第 ' + p + ' 页的图暂时没能加载，高清识别仍可用，或先在浏览区确认原图。', 'warn');
+  }
+  const img = $('#qidCropImg');
+  if (img) img.src = f.dataUrl || '';
+  renderQidPagesBar();
+  renderQidRegionMarkers();
+  renderQidRegionList();
+  qidSetNotice('当前底图：' + f.name + '（第 ' + p + ' / ' + qidDetectState.pageCount + ' 页）。已框区域按页保留，可继续框选或点「识别全部区域」。', '');
+}
+
 async function openQidDetectModal() {
   const f = activeFile();
   if (!f) { toast('请先导入并选择一张答题卡', 'err'); return; }
@@ -11011,6 +11193,10 @@ async function openQidDetectModal() {
     }
   }
   qidDetectState.file = f;
+  const g = buildAllGroups().find((x) => x.files.some((x2) => x2.id === f.id)) || null;
+  qidDetectState.sheetId = g ? g.id : f.id;
+  qidDetectState.pageCount = g ? g.files.length : 1;
+  qidDetectState.page = g ? Math.max(1, g.files.indexOf(f) + 1) : 1;
   qidDetectState.regions = [];
   qidDetectState.rect = null;
   qidDetectState.start = null;
@@ -11020,7 +11206,8 @@ async function openQidDetectModal() {
   $('#qidCropOverlay').hidden = true;
   $('#qidDetectResults').innerHTML = '<div class="empty">先框选题号区域并点「识别全部区域」</div>';
   renderQidRegionList();
-  qidSetNotice('当前底图：' + f.name + '。可连续拖出多个题号区域，系统会按框选顺序识别。', '');
+  renderQidPagesBar();
+  qidSetNotice('当前底图：' + f.name + (qidDetectState.pageCount > 1 ? '（第 ' + qidDetectState.page + ' / ' + qidDetectState.pageCount + ' 页，可用上方页签切页）' : '') + '。可连续拖出多个题号区域，系统会按框选顺序识别。', '');
   $('#qidDetectModal').hidden = false;
 }
 
@@ -11099,6 +11286,7 @@ function qidEndCrop() {
   qidDetectState.regions.push({
     id: makeQidRegionId(),
     rect,
+    page: qidDetectState.page,
     baseHint: '',
     status: 'pending',
     count: 0
@@ -11306,7 +11494,7 @@ async function runQidDetect() {
   // 兼容旧的单个 rect 状态；新流程全部走 regions
   const regions = (qidDetectState.regions && qidDetectState.regions.length)
     ? qidDetectState.regions
-    : (qidDetectState.rect ? [{ id: 'legacy', rect: qidDetectState.rect, baseHint: '', status: 'pending', count: 0 }] : []);
+    : (qidDetectState.rect ? [{ id: 'legacy', rect: qidDetectState.rect, page: qidDetectState.page || 1, baseHint: '', status: 'pending', count: 0 }] : []);
   if (!regions.length) { qidSetNotice('请先在图片上框选至少一个题号区域', 'warn'); return; }
 
   const btn = $('#btnQidDetectRun');
@@ -11314,6 +11502,7 @@ async function runQidDetect() {
   btn.disabled = true;
   const oldText = btn.textContent;
   btn.textContent = '识别中…';
+  renderQidPagesBar();
   setStepBadge('#qidStepBadge', 1, regions.length, '正在识别第');
   qidSetNotice('正在按顺序识别第 1 / ' + regions.length + ' 个区域…', '');
   const regionResults = [];
@@ -11327,7 +11516,9 @@ async function runQidDetect() {
       setStepBadge('#qidStepBadge', i + 1, regions.length, '正在识别第');
       renderQidRegionList();
       try {
-        const imageDataUrl = await cropQidDataUrl(f, region.rect);
+        // 逐区取「该区域所在页」的原文件裁高清底——多页卡一次流程覆盖整卷所有页。
+        const pageFile = qidSheetFile(region.page || qidDetectState.page || 1);
+        const imageDataUrl = await cropQidDataUrl(pageFile, region.rect);
         const data = await withBusy('正在识别题号（第 ' + (i + 1) + ' / ' + regions.length + ' 区）…', async () => {
           const res = await fetch('/api/qid-detect', {
             method: 'POST',
@@ -11382,6 +11573,7 @@ async function runQidDetect() {
     btn.disabled = false;
     btn.textContent = oldText;
     renderQidRegionList();
+    renderQidPagesBar();
   }
 }
 
