@@ -1,0 +1,24 @@
+* text=auto eol=lf
+
+# Windows 批处理必须保持 CRLF（cmd 对 LF 的 goto/label 解析有坑）
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制资源一律不转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.pdf binary
+*.exe binary
+*.dll binary
+*.onnx binary
+*.zip binary
+*.gz binary
+*.7z binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.lnk binary
