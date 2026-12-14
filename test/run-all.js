@@ -76,7 +76,7 @@ const SLOW_TIMEOUT_MS = Number(process.env.WY_SLOW_TIMEOUT || 600000);
 // task-archive-check 曾挂在这里（审计判它「本机归档根目录未设置必红」），2026-12-11 浏览器档
 // 首跑 30 项全绿，条目已删——留着就是给以后的真红灯预留藏身处。
 const EXPECTED_RED = {
-  'ui-check.js': '区域模式下不抽取年级/姓名，已知待办（2026-12-11 审计确认）'
+
 };
 
 // 套件的外部依赖。缺了就记「跳过」，不要让它崩成代码缺陷。
@@ -84,6 +84,7 @@ const EXPECTED_RED = {
 // 原先记 fitz 会让一个能跑绿的套件永久 SKIP；align-template-pdf-check 根本不碰 python，
 // 却挂着 python+fitz，等于给浏览器套件凭空装了个跳过理由（2026-12-11 逐套件实测核对）。
 const ENV_REQUIRES = {
+  'ui-check.js': {interp:'python',mods:['openpyxl']},
   'score-detail-check.js': { interp: 'python', mods: ['openpyxl'] },
   'ocr-region-live-check.js': { interp: 'python', mods: ['PIL'] },
   'align-check.js': { interp: 'align', mods: ['cv2'] }
@@ -165,10 +166,14 @@ async function main() {
   // （2026-12-11 首跑实测：留下一个 159 字节的 40×40 PNG 桩，还顶着 .jpg 的名字）。
   const tplDir = path.join(browserProfile.logRoot(), 'wy-templates-' + RUN_ID);
   fs.mkdirSync(tplDir, { recursive: true });
+  // 下载接口使用隔离目录中的惰性测试字节，不访问真实安装包或发布目录。
+  const distFixture=path.join(tplDir,'fixture');
+  fs.mkdirSync(distFixture,{recursive:true});
+  fs.writeFileSync(path.join(distFixture,'文砚判-Windows-1.7.14-x64.exe'),'test fixture only');
   const srv = spawn(NODE, ['server.js', '--port', String(srvPort)], {
     cwd: ROOT, stdio: 'ignore',
     // server.js 的端口优先级是 PORT > --port，清掉外层可能残留的 PORT，避免服务起在别的端口上
-    env: Object.assign({}, process.env, { PORT: '', WENYAN_TEMPLATE_DIR: tplDir })
+    env: Object.assign({}, process.env, { PORT: '', WENYAN_TEMPLATE_DIR: tplDir, NODE_ENV:'test', WENYAN_TEST_DIST:distFixture })
   });
   for (let i = 0; i < 20 && !(await get('http://127.0.0.1:' + srvPort + '/api/health', 900)); i++) await sleep(300);
   console.log('测试服务 http://127.0.0.1:' + srvPort + '\n');
@@ -179,7 +184,7 @@ async function main() {
     const isUi = needsBrowser(f);
     const tag = f.replace(/\.js$/, '');
     const log = path.join(LOG_DIR, tag + '.log');
-    const env = Object.assign({}, process.env, { WENYAN_TEMPLATE_DIR: tplDir });
+    const env = Object.assign({}, process.env, { WENYAN_TEMPLATE_DIR: tplDir, PYTHONIOENCODING:'utf-8' });
     const t0 = Date.now();
 
     const req = ENV_REQUIRES[f];
@@ -208,7 +213,7 @@ async function main() {
       if (!EDGE) return { f, status: 'SKIP', pass: 0, fail: 0, ms: 0, note: '没找到 Edge' };
       cdp = nextCdp++;
       profile = browserProfile.cleanupOnExit(browserProfile.make("run-" + tag));
-      browser = spawn(EDGE, ['--headless=new', '--no-first-run', '--disable-gpu',
+      browser = spawn(EDGE, ['--headless=new', '--window-size=1440,1000', '--no-first-run', '--disable-gpu',
         '--remote-debugging-port=' + cdp, '--user-data-dir=' + profile,
         'http://127.0.0.1:' + srvPort + '/'], { stdio: 'ignore', windowsHide: true });
       for (let i = 0; i < 30 && !(await get('http://127.0.0.1:' + cdp + '/json/version', 900)); i++) await sleep(400);

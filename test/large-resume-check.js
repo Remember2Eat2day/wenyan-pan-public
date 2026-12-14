@@ -199,22 +199,21 @@ const INJECT = `(function(){
     '题号识别：底图按需解码，弹窗与原高清裁剪流程就绪', qid);
   await cdp.eval(`closeQidDetectModal(); true`);
 
-  // 5. 阅卷按批补建 dataUrl 与分栏图，批次结束释放分栏图
+  // 5. 恢复时按需裁剪教师区域
   const batch = await cdp.eval(`(async function(){
-    state.columnMode = 'segment';
-    var files = state.files.slice(0, 5);
-    files.forEach(function(f){ f._columnImagesLazy = (f.columnCount||1) >= 2; });
-    var beforeData = files.filter(function(f){ return !!f.dataUrl; }).length;
-    for (var i=0;i<files.length;i++) await awaitPreviewData(files[i]);
-    var afterData = files.filter(function(f){ return !!f.dataUrl; }).length;
-    var built = await ensureColumnImages(files);
-    var afterCols = files.filter(function(f){ return (f.columnImages||[]).length; }).length;
-    files.forEach(function(f){ if (f._columnImagesLazy) f.columnImages = []; });
-    var released = files.filter(function(f){ return (f.columnImages||[]).length; }).length;
-    return { beforeData:beforeData, afterData:afterData, built:built, afterCols:afterCols, released:released };
+    var files=state.files.slice(0,5), count=0;
+    var beforeData=files.filter(f=>f.dataUrl).length;
+    for(const f of files) {
+      await awaitPreviewData(f);
+      const g=buildAllGroups().find(g=>g.files.includes(f));
+      state.annotate.byGroup[annoKeyOf(g)]={1:[{page:1,x:.1,y:.1,w:.7,h:.5,part:1,qid:'1'}]};
+      const payload=await cropGroupRegions(g);
+      count+=payload.crops.length;
+    }
+    return {beforeData,afterData:files.filter(f=>f.dataUrl).length,count};
   })()`);
   assert(batch.beforeData === 0 && batch.afterData === 5, '阅卷按批补建 5 份 dataUrl', batch);
-  assert(batch.released === 0, '批次结束释放分栏图，内存不累积', batch);
+  assert(batch.count === 5, '仅裁出五张手绘题区',batch);
 
   // 6. 坏图兜底
   const badImage = await cdp.eval(`(async function(){

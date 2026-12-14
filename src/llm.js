@@ -6,6 +6,7 @@
  * 能力：超时控制、指数退避重试、鉴权方式切换、附加请求头、错误归一化、日志脱敏。
  */
 
+const { startAttempt, waitRetry } = require('./scheduler');
 const DEFAULT_ENDPOINT_SUFFIX = '/chat/completions';
 
 class LlmError extends Error {
@@ -374,7 +375,7 @@ function extractJson(text, opts = {}) {
     if (half !== s) out.push(half.replace(/,\s*([}\]])/g, '$1'));
     // 外层 [ { ... } ] 包裹
     out.push(s.replace(/^\[\s*/, '').replace(/\s*\]$/, ''));
-    // 字符串内裸半角双引号 → 转义（1.2.28）：只有助手链路开启，阅卷链路候选顺序不变。
+    // 字符串内裸半角双引号 → 转义（1.2.28）：由调用方按需开启。
     if (opts.repairBareQuotes) {
       const bare = escapeBareQuotesInStrings(s);
       if (bare.fixed > 0) {
@@ -477,8 +478,13 @@ function describeJsonFailure(text) {
   };
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+const TRANSIENT = new Set(['NETWORK_ERROR', 'SERVER_ERROR', 'RATE_LIMITED', 'TIMEOUT']);
+
+function retryAfterMs(res) {
+  const value = res.headers && res.headers.get && res.headers.get('retry-after');
+  if (!value) return 0;
+  const ms = Number.isFinite(Number(value)) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.min(600000, Math.max(0, ms)) : 0;
 }
 
 /**
@@ -576,8 +582,20 @@ function classifyHttp(status, bodyText) {
  * @param {Object} opts { timeoutMs, maxRetries, logger, label }
  */
 async function callChat(config, messages, opts = {}) {
-  const timeoutMs = Number(opts.timeoutMs ?? config.timeoutMs ?? 60000);
-  const maxRetries = Number(opts.maxRetries ?? config.maxRetries ?? 2);
+  try {
+    return await callPrimary(config, messages, opts, false);
+  } catch (error) {
+    const backup = config?.policy?.backup;
+    if (!backup || opts.label === 'test' || opts.signal?.aborted || !TRANSIENT.has(error.code)) throw error;
+    if (opts.logger) opts.logger('主接入暂时不可用，本次改用备用接入');
+    return callPrimary(backup, messages, { ...opts, timeoutMs: backup.timeoutMs, maxRetries: backup.maxRetries }, true);
+  }
+}
+
+async function callPrimary(config, messages, opts, fallback) {
+  const timeoutMs = Number(opts.timeoutMs ?? config?.timeoutMs ?? 60000);
+  const maxRetries = Math.max(0, Math.min(5, Math.floor(Number(opts.maxRetries ?? config?.maxRetries ?? 2) || 0)));
+  const policy = config?.policy || {};
   const logger = opts.logger || (() => {});
   const label = opts.label || 'llm';
   const outerSignal = opts.signal || null; // 外部取消信号（停止阅卷）：透传到 fetch，立即中止，不重试
@@ -624,9 +642,19 @@ async function callChat(config, messages, opts = {}) {
   // 核心字段始终以界面配置为准，附加参数只能补充其它字段
   const body = Object.assign({}, extraBody, coreBody);
 
+  if (policy.jsonMode) body.response_format = { type: 'json_object' };
+  if (['low', 'medium', 'high'].includes(policy.reasoning)) body.reasoning_effort = policy.reasoning;
+
   let lastError = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (outerSignal && outerSignal.aborted) throw new LlmError('ABORTED', '已取消');
+    let finish;
+    try {
+      finish = await startAttempt(url, body, { policy, concurrency: config.concurrency, signal: outerSignal }, attempt, fallback);
+    } catch (e) {
+      throw new LlmError(e.code || 'INTERNAL', e.message);
+    }
+    let failure = null, responseUsage = null, output = '', cooldown = 0;
     const controller = new AbortController();
     let abortedByCaller = false;
     const onOuterAbort = () => { abortedByCaller = true; controller.abort(); };
@@ -637,7 +665,7 @@ async function callChat(config, messages, opts = {}) {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const startedAt = Date.now();
     try {
-      logger(`[${label}] 请求 ${url} · model=${config.model} · 第 ${attempt + 1} 次尝试`);
+      logger(`[${label}] 请求 · 第 ${attempt + 1} 次尝试`);
       const res = await fetch(url, {
         method: 'POST',
         headers,
@@ -647,12 +675,7 @@ async function callChat(config, messages, opts = {}) {
       const text = await res.text();
       if (!res.ok) {
         const err = classifyHttp(res.status, text);
-        if ((err.code === 'SERVER_ERROR' || err.code === 'RATE_LIMITED') && attempt < maxRetries) {
-          const wait = err.code === 'RATE_LIMITED' ? 3000 * (attempt + 1) : 1500 * Math.pow(2, attempt);
-          logger(`[${label}] ${err.message}，${wait}ms 后重试`);
-          await sleep(wait);
-          continue;
-        }
+        if (TRANSIENT.has(err.code)) cooldown = retryAfterMs(res);
         throw err;
       }
       let parsed;
@@ -661,6 +684,7 @@ async function callChat(config, messages, opts = {}) {
       } catch (e) {
         throw new LlmError('BAD_RESPONSE', '接口返回内容不是合法 JSON', { body: String(text).slice(0, 500) });
       }
+      responseUsage = parsed?.usage || null;
       const choice = parsed && parsed.choices && parsed.choices[0];
       const msg = choice && choice.message ? choice.message : {};
       const finishReason = choice ? choice.finish_reason : undefined;
@@ -715,42 +739,30 @@ async function callChat(config, messages, opts = {}) {
         });
       }
       logger(`[${label}] 完成，耗时 ${Date.now() - startedAt}ms`);
-      return { content, raw: parsed, usage: parsed.usage || null };
+      output = content === reasoningText ? content : content + reasoningText;
+      return { content, raw: parsed, usage: parsed.usage || null, fallback };
     } catch (err) {
-      // 用户主动停止（外部取消）：立即放弃，不重试、不等待。
-      if (abortedByCaller || (outerSignal && outerSignal.aborted)) {
-        logger(`[${label}] 已取消（用户停止阅卷）`);
-        throw new LlmError('ABORTED', '已取消');
+      if (abortedByCaller || outerSignal?.aborted) {
+        failure = new LlmError('ABORTED', '已取消');
+      } else if (err instanceof LlmError) {
+        failure = err;
+      } else if (err?.name === 'AbortError' || controller.signal.aborted) {
+        failure = new LlmError('TIMEOUT', `请求超时（${timeoutMs}ms），可调大超时或更换更快的模型`, { timeoutMs });
+      } else {
+        failure = new LlmError('NETWORK_ERROR', '网络异常，请检查接口连接');
       }
-      if (err instanceof LlmError) {
-        lastError = err;
-        if ((err.code === 'SERVER_ERROR' || err.code === 'RATE_LIMITED') && attempt < maxRetries) {
-          continue;
-        }
-        throw err;
-      }
-      if (err && err.name === 'AbortError') {
-        lastError = new LlmError('TIMEOUT', `请求超时（${timeoutMs}ms），可调大超时或更换更快的模型`, {
-          timeoutMs
-        });
-        logger(`[${label}] 请求超时`);
-        if (attempt < maxRetries) {
-          await sleep(1000 * Math.pow(2, attempt));
-          continue;
-        }
-        throw lastError;
-      }
-      lastError = new LlmError('NETWORK_ERROR', `网络异常：${err && err.message ? err.message : String(err)}`);
-      logger(`[${label}] 网络异常：${lastError.message}`);
-      if (attempt < maxRetries) {
-        await sleep(1000 * Math.pow(2, attempt));
-        continue;
-      }
-      throw lastError;
     } finally {
       clearTimeout(timer);
       if (outerSignal) outerSignal.removeEventListener('abort', onOuterAbort);
+      finish(failure, responseUsage, output, cooldown);
     }
+    lastError = failure;
+    if (!TRANSIENT.has(failure.code) || attempt >= maxRetries) throw failure;
+    const base = failure.code === 'RATE_LIMITED' ? 3000 : failure.code === 'SERVER_ERROR' ? 1500 : 1000;
+    const wait = Math.max(cooldown, Math.min(600000, (Number(policy.retryDelayMs) || base) * 2 ** attempt));
+    logger(`[${label}] ${failure.code}，${wait}ms 后重试`);
+    try { await waitRetry(wait, outerSignal); }
+    catch (e) { throw new LlmError(e.code || 'INTERNAL', e.message); }
   }
   throw lastError || new LlmError('INTERNAL', '调用失败');
 }

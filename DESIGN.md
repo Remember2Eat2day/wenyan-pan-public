@@ -51,6 +51,7 @@
 | `/api/analyze` | POST | **阅卷主流水线**（SSE 流式回传） | `sheets[]`（含 `regions`/`columnMode`）、`channel`、`grading` |
 | `/api/reference` | POST | 生成评分细则 | `questions`、`materials`、`referenceText`、`only`、`memory`（可选；1.0.18 起助手细则链路必须传） |
 | `/api/omr-locate` | POST | 机读填涂区视觉定位 | `imageDataUrl`、`questionCount`、`columns` |
+| `/api/omr-handwrite` | POST | 手写答案表整块识别（题号 → 字母） | `imageDataUrl`、`questionCount`、`questionStart`、`region` |
 | `/api/qid-detect` | POST | 题号区域识别 | `imageDataUrl`、`channel` |
 | `/api/advice` | POST | 教师评语 | `student` |
 | `/api/assistant-chat` | POST | 阅卷助手对话 | `memory`、`history`、`message` |

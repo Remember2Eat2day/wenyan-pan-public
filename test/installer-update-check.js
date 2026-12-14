@@ -103,7 +103,10 @@ function check(name, ok, detail) {
 
   console.log('\n[设置页下载卡片]');
   await cdp.eval(`switchModule('settings'); true`);
-  await new Promise((r) => setTimeout(r, 500));
+  for (let i=0;i<60;i++) {
+    if (await cdp.eval(`document.getElementById('btnDownloadInstaller')?.getAttribute('href')?.includes('/api/installer/download')`)) break;
+    await new Promise(r=>setTimeout(r,100));
+  }
   const card = JSON.parse(await cdp.eval(`(function(){
     const card = document.getElementById('installerCard');
     const btn = document.getElementById('btnDownloadInstaller');

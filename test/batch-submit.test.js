@@ -43,10 +43,10 @@ function collectSse(text) {
 test('分批提交：服务端回传批次标记与全局总数', async () => {
   const info = await serverModule.start({ port: 0, host: '127.0.0.1' });
   const port = info.port;
-  const questions = [{ id: '1', text: '测试题', score: 10, type: 'essay' }];
+  const questions = [{ id: '1', text: '测试题', points: 10, type: 'ai' }];
   const sheets = [
-    { id: 'a', name: 'A', pages: [], columnMode: 'page', segments: [], regions: [] },
-    { id: 'b', name: 'B', pages: [], columnMode: 'page', segments: [], regions: [] }
+    { id: 'a', name: 'A', columnMode:'region', regions:[{page:1,part:1,qid:'1',dataUrl:'data:image/png;base64,AA=='}] },
+    { id: 'b', name: 'B', columnMode:'region', regions:[{page:1,part:1,qid:'1',dataUrl:'data:image/png;base64,AA=='}] }
   ];
   const { text } = await post(port, '/api/analyze', {
     channel: { channel: 'demo' },
@@ -60,6 +60,7 @@ test('分批提交：服务端回传批次标记与全局总数', async () => {
   assert.strictEqual(ev.start.batchIndex, 0, '应回传批次序号');
   assert.strictEqual(ev.start.batchCount, 3, '应回传批次数');
   assert.strictEqual(ev.start.lastBatch, false, '非末批 lastBatch 应为 false');
+  assert.equal(ev['sheet-result'].result.status,'done');
   assert.ok(ev.done, '应收到 done 事件');
   assert.strictEqual(ev.done.done, 4, '本批 2 份 + 偏移 2 = 全局完成 4 份');
   assert.strictEqual(ev.done.lastBatch, false, '非末批不应标记完成');
@@ -70,8 +71,8 @@ test('末批标记 lastBatch=true', async () => {
   const info = await serverModule.start({ port: 0, host: '127.0.0.1' });
   const { text } = await post(info.port, '/api/analyze', {
     channel: { channel: 'demo' },
-    grading: { questions: [{ id: '1', text: 'q', score: 1, type: 'essay' }] },
-    sheets: [{ id: 'z', name: 'Z', pages: [], columnMode: 'page', segments: [], regions: [] }],
+    grading: { questions: [{ id: '1', text: 'q', points: 1, type: 'ai' }] },
+    sheets: [{ id: 'z', name: 'Z', columnMode:'region', regions:[{page:1,part:1,qid:'1',dataUrl:'data:image/png;base64,AA=='}] }],
     batch: { index: 2, count: 3, total: 3, doneOffset: 2 }
   });
   const ev = collectSse(text);

@@ -18,6 +18,7 @@
  *   DELETE /api/align/template 删除空白模板图
  *   POST /api/align           批量对齐学生卡（OpenCV ECC，失败降级原图）
  *   POST /api/omr-locate      视觉模型定位机读卡选项框坐标
+ *   POST /api/omr-handwrite   视觉模型整块识别手写答案表（题号 → 字母）
  *   POST /api/qid-detect      视觉模型识别框选题号区域的题号
  *   POST /api/assistant-chat  文砚阅卷助手对话（理解需求 / 抽取信息 / 记忆建议）
  *   POST /api/advice          生成某学生的整体教师建议（≤100 字纯文本）
@@ -35,6 +36,7 @@ const { testConnection, LlmError } = require('./src/llm');
 const { DEFAULT_CHANNEL, DEFAULT_GRADING, DEFAULT_ALIGN, RUBRIC_SAMPLES, normalizeScope } = require('./src/presets');
 const { generateReferenceRubrics } = require('./src/reference');
 const { locateOmrBoxes } = require('./src/omr-locate');
+const { recognizeHandTable } = require('./src/omr-handwrite');
 const { detectQids, demoDetectQids } = require('./src/qid-detect');
 const { assistantChat, demoAssistantChat, filterParsedToQuestions } = require('./src/assistant');
 const { generateAdvice, demoAdvice } = require('./src/advice');
@@ -47,7 +49,7 @@ const {
 
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const DIST_DIR = path.join(ROOT, 'dist');
+const DIST_DIR = (process.env.NODE_ENV==='test' && process.env.WENYAN_TEST_DIST) || path.join(ROOT, 'dist');
 const VERSION = require('./package.json').version;
 // 安装包文件名白名单：只允许下载正式产物，杜绝目录穿越与任意文件读取
 const INSTALLER_RE = /^文砚判-Windows-(\d+\.\d+\.\d+)-x64\.exe$/;
@@ -179,7 +181,7 @@ function sseSend(res, event, data) {
  * 反过来说，只在这里放「换一份就可能成功」以外的码：内容审查拒绝（CONTENT_FILTERED）
  * 与上下文超长（CONTEXT_TOO_LONG）是单卷属性，加进来会让一份坏卷中止整批、续跑再撞同一堵墙。
  */
-const CHANNEL_FATAL_CODES = new Set(['CONFIG_MISSING', 'CONFIG_INVALID', 'AUTH_FAILED', 'QUOTA_EXCEEDED', 'BAD_REQUEST']);
+const CHANNEL_FATAL_CODES = new Set(['CONFIG_MISSING', 'CONFIG_INVALID', 'AUTH_FAILED', 'QUOTA_EXCEEDED', 'TPM_EXCEEDED', 'BAD_REQUEST']);
 
 /** 自定义接口开跑前的必填项检查；合格返回空串。演示通道不做校验。 */
 function channelConfigProblem(channel) {
@@ -319,14 +321,16 @@ async function runBatch(req, res, body) {
             if (sheet.__invalid) {
               result = { status: 'error', reason: '答题卡条目数据无效（缺少有效 id），已按 0 分计', items: [] };
             } else {
-              result = await analyzeSheet({
+              const measured = await require("./src/scheduler").runMeasured(() => analyzeSheet({
                 sheet,
                 channel,
                 grading,
                 qchState,
                 signal: abortController.signal,
                 logger: (m) => sseSend(res, 'log', { sheetId: sid, message: m })
-              });
+              }));
+              result = measured.result;
+              result.usage = measured.usage;
             }
           } catch (e) {
             // 取消信号触发的中止是预期行为，不算失败；其它异常转成结果，避免 worker 崩溃。
@@ -672,6 +676,26 @@ const server = http.createServer(async (req, res) => {
             columns: body.columns || 1,
             questionStart: body.questionStart || 1,
             logger: (m) => log('机读定位', m)
+          });
+          sendJson(res, 200, { ok: true, ...out });
+        } catch (err) {
+          const code = err instanceof LlmError ? err.code : 'INTERNAL';
+          sendJson(res, 200, { ok: false, code, message: err.message, details: err.details || {} });
+        }
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/api/omr-handwrite') {
+        const body = await readBody(req);
+        const channel = { ...DEFAULT_CHANNEL, ...(body.channel || {}) };
+        try {
+          const out = await recognizeHandTable({
+            channel,
+            imageDataUrl: body.imageDataUrl || '',
+            questionCount: body.questionCount || 15,
+            questionStart: body.questionStart || 1,
+            optionCount: body.optionCount || 4,
+            region: body.region || null,
+            logger: (m) => log('手写答案表', m)
           });
           sendJson(res, 200, { ok: true, ...out });
         } catch (err) {

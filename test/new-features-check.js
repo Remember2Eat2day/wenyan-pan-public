@@ -211,10 +211,13 @@ async function connectPage() {
     const prevFiles = JSON.parse(JSON.stringify(state.files));
     const prevMode = state.columnMode;
     state.channel.channel = 'demo';
-    state.columnMode = 'page';
+    state.columnMode = 'region';
     state.files = [{ id:'f1', name:'状态机.png', dataUrl:'${PNG}', width:600, height:900, status:'pending' }];
     state.grading.questions = [{ id:'16', label:'', type:'ai', points:10, standard:'', rubric:{text:''} }];
     state.activeFileId = 'f1';
+    const cv=document.createElement('canvas');cv.width=600;cv.height=900;
+    state.files[0]._srcInfo={canvas:cv,width:600,height:900};
+    state.annotate.byGroup[annoKeyOf(buildAllGroups()[0])]={1:[{page:1,x:.1,y:.1,w:.7,h:.6,qid:'16',part:1}]};
     renderRules(); renderSheetList(); renderRunButton();
     const origFetch = window.fetch;
     let streamStarted = false;
@@ -601,7 +604,7 @@ async function connectPage() {
       status:'done', result:{ sheetId:'rand-id-1', name:'程同学.png', status:'done',
         results:[{ qid:'16（1）', score:3, points:6, status:'wrong', studentAnswer:'', standard:'', confidence:0.9 }],
         counts:{} } }];
-    state.columnMode = 'page';
+    state.columnMode = 'region';
     const g = buildGroups()[0];
     const corr = correctionsFor(g);
     corr['16（1）'] = { answer:'人工订正答案', score:5, status:'manual', note:'按要点给分' };
@@ -610,15 +613,15 @@ async function connectPage() {
   const corrKeyBefore = await cdp.eval(`(function(){
     return { keys: Object.keys(state.corrections), stable: corrKeyOf(buildGroups()[0]) };
   })()`);
-  check('人工校正写入「文件名#页数」稳定键',
-    corrKeyBefore.stable === '程同学#1' && corrKeyBefore.keys.indexOf('程同学#1') >= 0, corrKeyBefore);
+  check('人工校正写入「稳定答卷 ID 和页数」稳定键',
+    corrKeyBefore.stable === 'sheet:rand-id-1:1' && corrKeyBefore.keys.indexOf('sheet:rand-id-1:1') >= 0, corrKeyBefore);
 
   await cdp.eval('location.reload()');
   await sleep(2200);
   // 演示通道阅卷前有确认弹窗：脚本里一律按「仍要演示」处理，避免原生弹窗卡住 CDP
   await cdp.eval('window.confirm = function(){ return true; }');
   const corrAfter = await cdp.eval(`(function(){
-    state.files = [{ id:'rand-id-2', name:'程同学.png', dataUrl:'${PNG}', width:600, height:900,
+    state.files = [{ id:'rand-id-2', sheetId:'rand-id-1', name:'程同学.png', dataUrl:'${PNG}', width:600, height:900,
       status:'done', result:{ sheetId:'rand-id-2', name:'程同学.png', status:'done',
         results:[{ qid:'16（1）', score:0, points:6, status:'wrong', studentAnswer:'', standard:'', confidence:0.9 }],
         counts:{} } }];
@@ -627,7 +630,7 @@ async function connectPage() {
     return { keys: Object.keys(state.corrections), stable: corrKeyOf(g),
              score: merged.score, answer: merged.studentAnswer, edited: merged.edited, status: merged.status };
   })()`);
-  check('重传同名卡后按稳定键找回人工校正（跨刷新、group.id 变化）',
+  check('恢复原答卷后按稳定键找回人工校正（跨刷新、group.id 变化）',
     corrAfter.score === 5 && corrAfter.answer === '人工订正答案' && corrAfter.edited === true
       && corrAfter.status === 'manual', corrAfter);
 

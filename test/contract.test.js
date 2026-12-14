@@ -496,7 +496,7 @@ t('Excel 导出：班级成绩登记表（横向宽表）', () => {
   assert.ok(js.indexOf("'班级', '姓名', '客观', '主观', '总分'") >= 0, '登记表表头应为 班级/姓名/客观/主观/总分');
   assert.ok(js.indexOf('grid: true') >= 0, '登记表应启用细边框网格样式');
   assert.ok(js.indexOf('r.status === \'correct\' ? \' \' : \'×\'') >= 0, '客观题应对=空格/错=×');
-  assert.ok(js.indexOf('X.classNumber') >= 0 && js.indexOf('X.qidToNumber') >= 0, '应提取班级数字与题号数值');
+  assert.ok(js.indexOf('X.classNumber') >= 0 && js.indexOf('Xlsx.qidToNumber') >= 0, '应提取班级数字与题号数值');
   assert.ok(html.indexOf('导出学生成绩 Excel') >= 0, '成绩 Excel 按钮未更名');
 });
 
@@ -555,7 +555,7 @@ t('app.js 调用的接口在 server.js 中都有路由', () => {
 });
 
 t('server.js 声明的路由注释与实现一致', () => {
-  ['health', 'presets', 'test-model', 'analyze', 'reference', 'omr-locate', 'qid-detect', 'assistant-chat'].forEach((r) => {
+  ['health', 'presets', 'test-model', 'analyze', 'reference', 'omr-locate', 'omr-handwrite', 'qid-detect', 'assistant-chat'].forEach((r) => {
     assert.ok(server.indexOf("/api/" + r) >= 0, '缺少路由 /api/' + r);
   });
 });
@@ -639,7 +639,7 @@ t('空白卷开关已整体移除：空白作答一律按 0 分计并附提示',
   assert.ok(pipeline.indexOf('blankAsZero') < 0, 'pipeline 不应再写入 blankAsZero');
   assert.ok(grader.indexOf('blankAsZero') < 0, 'grader 不应再读取 blankAsZero');
   assert.ok(grader.indexOf("infoNotes.push('作答为空，按 0 分计')") >= 0, '空白作答应有提示文案');
-  assert.ok(grader.indexOf("if (!it) { infoNotes.push('模型未返回该题结果，按 0 分计，请留意核对'); needsAttention = true; }") >= 0,
+  assert.ok(grader.indexOf("if (!it || it.missing || (it.failed && blankAnswer)) { infoNotes.push('模型未返回该题结果，按 0 分计，请留意核对'); needsAttention = true; }") >= 0,
     '模型漏识别应按 0 分计并附提示');
   // 有提示徽标口径收紧：只有漏识别/空白/无法解析置 needsAttention，低把握/不确定/例行评语不置
   assert.ok(grader.indexOf('let needsAttention = false;') >= 0 && grader.indexOf('needsAttention,') >= 0,
@@ -707,7 +707,7 @@ t('桌面版任务归档：工作目录、考试名称分组与原图保留成�
   assert.ok(jsNow.indexOf('pdfOriginalFile: isPdfFile(file) ? file : null') >= 0, 'PDF 原文件未纳入归档');
   assert.ok(ta.indexOf('function buildManifest(state, meta)') >= 0, '缺少任务快照构建');
   assert.ok(ta.indexOf('function collectOriginalDescriptors(files)') >= 0, '缺少延迟读取的原图描述符收集');
-  assert.ok(ta.indexOf('columnImageCount: Array.isArray(f.columnImages)') >= 0, '快照只保留分栏图数量，不写 dataURL 避免膨胀');
+  assert.ok(!ta.includes('columnImageCount:') && !ta.includes('columnImages:'), '归档不写旧分栏数据');
   assert.ok(ta.indexOf('columnImages: clone(f.columnImages)') < 0, '快照不应把分栏图 dataURL 写进 manifest');
   assert.ok(ta.indexOf('result: clone(f.result)') >= 0, '快照应保留评分结果');
   assert.ok(ta.indexOf('dataUrl:') < 0, '快照不应存储压缩图 dataUrl');
@@ -753,11 +753,7 @@ t('大任务浏览区：纯文件名多列列表 + 恢复不解码 + 按需看�
   const loader = js.slice(js.indexOf('function loadImageElement('), js.indexOf('function drawScaled('));
   assert.ok(loader.indexOf('setTimeout(() => finish(reject') >= 0 && loader.indexOf('settled') >= 0,
     '解码超时必须只结算一次并清理 timer/objectURL');
-  // processImage 支持跳过高分辨率分栏大图
-  assert.ok(js.indexOf('async function processImage(file, opts)') >= 0
-    && js.indexOf('skipColumns') >= 0, 'processImage 需支持跳过分栏大图');
-  assert.ok(js.indexOf('function cropColumnsFromImage(img, det)') >= 0, '分栏裁剪需抽成可复用函数');
-  assert.ok(js.indexOf('async function ensureColumnImages(files)') >= 0, '需有按需补建分栏图的函数');
+  assert.ok(!js.includes('detectColumnsOf(') && !js.includes('cropColumnsFromImage(') && !html.includes('columns.js'));
   // 恢复链路：纯元数据，不解码任何图片
   const restore = js.slice(js.indexOf('async function loadArchivedTask('), js.indexOf('const RESUME_DISMISS_KEY'));
   assert.ok(restore.indexOf('纯元数据恢复') >= 0, '恢复必须是纯元数据加载');
@@ -797,12 +793,9 @@ t('大任务浏览区：纯文件名多列列表 + 恢复不解码 + 按需看�
   // 按批补建与按批释放，确保不会重新累积 171 份分栏图
   const materialize = js.slice(js.indexOf('async function materializeGradingGroups('), js.indexOf('function estimateRegionPayloadBytes('));
   assert.ok(materialize.indexOf('awaitPreviewData(f)') >= 0, '物化每组时必须按批解码预览');
-  assert.ok(materialize.indexOf('ensureColumnImages(selected.flatMap((g) => g.files))') >= 0,
-    '物化每组时必须按批补建分栏图');
-  assert.ok(js.indexOf("if (f && f._columnImagesLazy) f.columnImages = []") >= 0,
-    '批次结束必须释放延迟补建的分栏图');
+  assert.ok(!materialize.includes('ensureColumnImages'), '仅物化答题区原图');
   // buildGroups 按元数据分组，恢复后无预览的卡仍出现在列表/统计
-  const groups = js.slice(js.indexOf('function buildGroups('), js.indexOf('function effectiveColumnMode('));
+  const groups = js.slice(js.indexOf('function buildGroups('), js.indexOf('function doneGroups('));
   assert.ok(groups.indexOf('f.sourceFile || f.dataUrl') >= 0, '分组依据须包含原图 File');
 });
 
@@ -963,7 +956,7 @@ t('模型任务执行过程可视化：全局转圈 / 思考气泡 / 环形与�
     assert.ok(jsNow.indexOf(s) >= 0, '缺少忙碌任务计数逻辑：' + s);
   });
   // 所有模型接口都应经过忙碌登记；阅卷 SSE 用显式 begin/end
-  const modelApis = ['/api/reference', '/api/test-model', '/api/assistant-chat', '/api/omr-locate', '/api/qid-detect', '/api/advice'];
+  const modelApis = ['/api/reference', '/api/test-model', '/api/assistant-chat', '/api/omr-locate', '/api/omr-handwrite', '/api/qid-detect', '/api/advice'];
   modelApis.forEach((api) => {
     const re = new RegExp("withBusy\\([^)]*[\\s\\S]{0,400}fetch\\('" + api.replace('/', '\\/') + "'");
     assert.ok(re.test(jsNow), '模型接口未纳入忙碌登记：' + api);
@@ -1155,7 +1148,7 @@ t('range 携带选项数并透传到采样框、定位与识别三处', () => {
   assert.ok(js.indexOf('core.optionLetters(range.optionCount)') >= 0
     && js.indexOf('core.resolveRects(range.count, range.optionCount') >= 0, '采样框按本块选项数绘制');
   assert.ok(js.indexOf('optionCount: range.optionCount') >= 0, '自动定位请求用本块选项数');
-  assert.ok(js.indexOf('core.detectFromCanvas(srcInfo.canvas, range.count, range.optionCount') >= 0,
+  assert.ok(js.indexOf('core.detectFromCanvas)(srcInfo.canvas, range.count, range.optionCount') >= 0,
     '机读识别用本块选项数');
   assert.ok(js.indexOf('·${r.optionCount}选项') >= 0, '工具栏题号段标注选项数');
 });
@@ -1232,7 +1225,7 @@ t('方案B分批提交：前端按体积切批、串行提交、共用取消信�
   assert.ok(runFn.indexOf('doneOffset') >= 0, '批次间需累计全局进度');
   assert.ok(js.indexOf('if (!isLast) return;') >= 0, '只在末批提示阅卷完成');
   assert.ok(js.indexOf('function estimateRegionPayloadBytes(') >= 0
-    && js.indexOf('if (mode === \'region\') bytes += estimateRegionPayloadBytes(group);') >= 0,
+    && js.indexOf('bytes += estimateRegionPayloadBytes(group);') >= 0,
     'region 裁图必须计入预分批体积');
   assert.ok(runFn.indexOf('currentGroups.forEach((g) => regionPayloads.delete(g.id));') >= 0,
     '批次完成后必须释放该批裁图缓存');
@@ -1436,23 +1429,19 @@ t('试卷批改运行区常驻：迁移到 tabs 上方且不再位于侧栏内',
     '常驻条中的进度环需缩小');
 });
 
-t('机读识别预览：表头与数据行同构 grid，长选项不挤错位', () => {
+t('机读识别结果：格子网格一屏看全，长答案不撑破', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
-  assert.ok(js.indexOf("['题号', '识别', '标准', '得分', '说明'].forEach") >= 0,
-    '表头必须按 5 列逐个生成 span，不能再用空格硬拼字符串');
-  assert.ok(js.indexOf("box.appendChild(el('div', 'omr-preview-head', '题号    识别") < 0,
-    '不应再有空格硬拼的旧表头');
-  assert.ok(css.indexOf('.omr-preview-head, .omr-preview-row {') >= 0
-    && css.indexOf('grid-template-columns: 40px minmax(72px, 1fr) minmax(72px, 1fr) 44px minmax(140px, 2.6fr);') >= 0,
-    '表头与数据行必须共用同一套 grid 列定义');
-  assert.ok(css.indexOf('.omr-preview-row .omr-cell-answer {') >= 0
-    && css.indexOf('overflow-wrap: anywhere; word-break: break-word; line-height: 1.35;') >= 0,
-    '多选题长答案需允许换行，避免撑破列宽导致错位');
-  assert.ok(css.indexOf('border: 1px solid transparent;') >= 0,
-    '表头需透明边框与数据行边框占位一致，保证逐列像素对齐');
-  assert.ok(js.indexOf("el('span', 'omr-cell-answer', r.answer || '—')") >= 0
-    && js.indexOf("el('span', 'omr-cell-answer', r.standard || '—')") >= 0,
-    '识别与标准两列需带长文本样式类');
+  assert.ok(js.indexOf("['题号', '识别', '标准', '得分', '说明'].forEach") < 0,
+    '五列长表已换成格子网格，不应再逐行铺说明');
+  assert.ok(js.indexOf("el('button', 'omr-cell ") >= 0, '结果区要按题渲染可点的格子');
+  assert.ok(css.indexOf('.omr-preview {') >= 0
+    && css.indexOf('grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));') >= 0,
+    '结果网格要自适应铺满，15—30 题一屏放得下');
+  assert.ok(css.indexOf('.omr-cell-an {') >= 0
+    && css.indexOf('overflow-wrap: anywhere; word-break: break-word;') >= 0,
+    '多选长答案（如 ABD）要在格内换行，不能撑破列宽');
+  assert.ok(css.indexOf('.omr-cell[aria-label]') >= 0 || js.indexOf("setAttribute('aria-label'") >= 0,
+    '格子要带可读的无障碍名');
 });
 
 t('设置页阅卷参数重复区块已整块移除', () => {
@@ -1462,9 +1451,9 @@ t('设置页阅卷参数重复区块已整块移除', () => {
     '设置页应只保留接口与外观两张卡，阅卷参数重复区块必须整块删除');
   assert.ok(html.indexOf('图像处理') >= 0, '保留一句轻提示说明图像处理入口位置');
   assert.ok(html.indexOf('cfgMaxDim2') < 0 && html.indexOf('cfgQuality2') < 0
-    && html.indexOf('cfgRegionMaxDim') < 0 && html.indexOf('btnMaxDimHigh2') < 0,
+    && (html.match(/cfgRegionMaxDim/g)||[]).length === 1 && html.indexOf('btnMaxDimHigh2') < 0,
     '设置页不应再渲染重复的图像控件');
-  ['cfgMaxDim2', 'cfgQuality2', 'cfgRegionMaxDim', 'btnMaxDimHigh2'].forEach((id) => {
+  ['cfgMaxDim2', 'cfgQuality2', 'btnMaxDimHigh2'].forEach((id) => {
     assert.ok(js.indexOf("$('#" + id + "')") < 0, 'app.js 不应再引用已删除的 ' + id);
   });
   assert.ok(js.indexOf("setVal('#cfgMaxDim2'") < 0 && js.indexOf("'#btnMaxDimHigh', '#btnMaxDimHigh2'") < 0,
@@ -1596,7 +1585,7 @@ t('助手纯文字回复原样展示，不再只显示占位文案', () => {
   assert.ok(assistantJs.indexOf('let structured = null;') >= 0, '结构化草稿仍只在解析成功时生成');
 });
 
-t('助手裸引号修复与逐字段抢救（1.2.28）：只影响助手链路', () => {
+t('助手与判分可修复裸引号，其他接口维持原解析策略', () => {
   const assistantJs = fs.readFileSync(path.join(ROOT, 'src', 'assistant.js'), 'utf8');
   const llmJs = fs.readFileSync(path.join(ROOT, 'src', 'llm.js'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
@@ -1604,8 +1593,8 @@ t('助手裸引号修复与逐字段抢救（1.2.28）：只影响助手链路',
     && llmJs.indexOf('if (opts.repairBareQuotes)') >= 0,
     'extractJson 需支持可选的裸引号转义修复');
   assert.ok(assistantJs.indexOf('repairBareQuotes: true') >= 0, '助手解析必须启用该修复');
-  // 阅卷/知识点/机读/题号定位/参考答案一律不传该选项，行为逐字不变
-  ['pipeline.js', 'knowledge.js', 'omr-locate.js', 'qid-detect.js', 'reference.js'].forEach((f) => {
+  assert.ok(fs.readFileSync(path.join(ROOT,'src','pipeline.js'),'utf8').includes('parseGradingJson(res2.content)'), '判分必须使用受限的解析回退');
+  ['knowledge.js', 'omr-locate.js', 'omr-handwrite.js', 'qid-detect.js', 'reference.js'].forEach((f) => {
     const src = fs.readFileSync(path.join(ROOT, 'src', f), 'utf8');
     assert.ok(src.indexOf('repairBareQuotes') < 0, f + ' 不应启用裸引号修复');
   });
@@ -1692,14 +1681,14 @@ t('本地 OCR 引擎：sidecar 管理器、region 模式集成与全局开关', 
   assert.ok(localFn.indexOf('failed: true') >= 0, '单块识别失败需显式标记（0 分计 + 提示，不静默丢弃）');
   assert.ok(localFn.indexOf('regionIndex') >= 0 && localFn.indexOf('partCount') >= 0,
     '结果形状须与云端 ocrRegions 一致（regionIndex/qid/part/partCount/page/answer/confidence/note）');
-  const analyzePart = pipeline.slice(pipeline.indexOf('if (useRegions) {'), pipeline.indexOf('} else if (useSegments) {'));
+  const analyzePart = pipeline.slice(pipeline.indexOf('async function analyzeSheet('), pipeline.indexOf('const sheetMeta = parsed.sheet'));
   assert.ok(analyzePart.indexOf("channel.recognitionEngine === 'local'") >= 0, 'region 分支需按识别引擎开关分流');
   assert.ok(analyzePart.indexOf('localOk.available') >= 0 && analyzePart.indexOf('已回退云端视觉模型识别') >= 0,
     '引擎不可用必须回退云端并写日志');
   assert.ok(analyzePart.indexOf('await ocrRegionsLocal(') >= 0 && analyzePart.indexOf('await ocrRegions({') >= 0, '两条识别通道都要在');
   assert.ok(analyzePart.indexOf('mergeRegionResults(regResults, regions, questions)') >= 0, '本地/云端结果共用同一归位函数');
   assert.ok(pipeline.indexOf('identityFromLocalOcr') >= 0, '身份信息区需有本地尽力提取（宁缺毋滥）');
-  assert.ok(pipeline.indexOf('本地引擎暂只支持答题区域模式') >= 0, '非 region 模式选本地引擎需明确提示仍走云端');
+  assert.ok(pipeline.includes('REGIONS_REQUIRED'), '非区域模式不允许回退');
 
   // presets / server / 前端开关契约
   assert.ok(presets.indexOf("recognitionEngine: 'cloud'") >= 0, '默认引擎为云端（不改变现有行为）');
@@ -1715,7 +1704,7 @@ t('本地 OCR 引擎：sidecar 管理器、region 模式集成与全局开关', 
   assert.ok(js.indexOf("recognitionEngine: 'cloud'") >= 0, '前端 state 默认云端');
   assert.ok(js.indexOf('refreshOcrEngineStatus') >= 0 && js.indexOf("'#cfgRecognitionEngine', ") >= 0,
     'init 检测 + 变更监听都要接线');
-  assert.ok(js.indexOf("channel: state.channel,") >= 0, 'analyze 提交整个 channel（recognitionEngine 随之传到服务端）');
+  assert.ok(js.indexOf("channel: routeModel('grading'),") >= 0, 'analyze 提交整个 channel（recognitionEngine 随之传到服务端）');
 
   // 打包配置契约
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -1791,7 +1780,7 @@ t('ocrRegionsPlain：逐块排队、结果形状与云端一致、失败只标�
 t('兼容模式默认关闭，仅「答题区域 + 云端引擎」路径生效', () => {
   const pipeline = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
   const presets = fs.readFileSync(path.join(ROOT, 'src', 'presets.js'), 'utf8');
-  const analyzePart = pipeline.slice(pipeline.indexOf('if (useRegions) {'), pipeline.indexOf('} else if (useSegments) {'));
+  const analyzePart = pipeline.slice(pipeline.indexOf('async function analyzeSheet('), pipeline.indexOf('const sheetMeta = parsed.sheet'));
   assert.ok(analyzePart.indexOf('channel.recogCompat === true') >= 0, 'region 分支需按兼容模式开关分流');
   assert.ok(analyzePart.indexOf('await ocrRegionsPlain({') >= 0 && analyzePart.indexOf('await ocrRegions({') >= 0,
     '两条云端识别路径都要保留');
@@ -1910,8 +1899,8 @@ t('元数据优先 + 模板绑定：全体逻辑卡枚举、任务级锁定模�
     '套用到全部需覆盖所有逻辑卡并锁定模板');
   assert.ok(js.indexOf('function bindTaskTemplate(tpl)') >= 0 && js.indexOf('function currentTemplateBinding()') >= 0,
     '需有模板绑定写入与读取函数');
-  assert.ok(js.indexOf('本任务绑定模板 → 当前选择模板') >= 0,
-    'regionsForGroup 需按本卡标注 → 绑定模板 → 当前模板取值');
+  assert.ok(js.includes('const tpl = currentTemplateBinding();') && !js.includes('currentTemplateBinding() || state.templates.find'),
+    '只能使用明确套用或绑定的教师模板');
   assert.ok(html.indexOf('id="annoBindHint"') >= 0, '界面需保留「选中模板 ≠ 本任务已绑定模板」的不一致警告位（1.7.1 起常态提示已移除）');
   assert.ok(html.indexOf('<div class="notice warn" id="annoBindHint" hidden>') >= 0,
     '模板绑定不一致警告必须是 warn 档且默认隐藏');
@@ -2194,9 +2183,8 @@ t('识别专用接入：独立 baseUrl/Key/模型，仅作用于识别，判分�
   assert.ok(cssR.indexOf('.recog-channel') >= 0, 'styles.css 缺少 .recog-channel 样式');
   // 后端：识别通道合并函数 + 三处识别调用注入，判分/扣分仍用主 channel
   assert.ok(pipe.indexOf('function recognitionChannel(channel)') >= 0, 'pipeline 缺少 recognitionChannel 合并函数');
-  assert.ok(pipe.indexOf('channel: recognitionChannel(channel),') >= 0, 'ocrRegions/ocrSegments 调用需注入识别通道');
-  assert.ok(pipe.indexOf("channel.passMode === 'single' ? channel : recognitionChannel(channel)") >= 0,
-    '整页识别两段模式用识别通道、单次调用模式仍用主通道');
+  assert.ok(pipe.includes("const recogChan = channel.passMode==='single' ? channel : recognitionChannel(channel);") && pipe.includes('channel: recogChan,'));
+  assert.ok(!pipe.includes('ocrSegments') && pipe.includes('REGIONS_REQUIRED'));
   // 判分链路不得被识别通道替换（1.3.1 起判分/扣分按「接入」拆组发请求，
   // 但基准通道仍是主通道：每组都以 mainChannel: channel 起步，识别专用通道不参与）
   assert.ok(pipe.indexOf('callChat(recognitionChannel') < 0
@@ -2581,10 +2569,10 @@ t('流程样式走主题变量，明暗主题跟随', () => {
 
 console.log('\n[侧栏一屏化静态契约]');
 t('答卷导入左侧按钮并一行、侧栏滚条按窗口高度关闭且有兜底', () => {
-  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(html.indexOf('class="btn-row wrap intake-quick-actions"') >= 0,
     '快捷按钮需并为一行');
-  ['btnMaxDimHigh', 'btnRedetect', 'btnClearFiles', 'fileCounter'].forEach((id) => {
+  ['btnMaxDimHigh', 'btnClearFiles', 'fileCounter'].forEach((id) => {
     assert.ok(html.indexOf('id="' + id + '"') >= 0, '按钮 ' + id + ' 不得被删');
   });
   assert.ok(styles.indexOf('#intakeSidebar { overflow-y: hidden; }') >= 0,
@@ -2595,7 +2583,7 @@ t('答卷导入左侧按钮并一行、侧栏滚条按窗口高度关闭且有�
     'id 选择器压缩间距后，折叠态必须显式清掉左右内边距，否则侧栏收不到 0');
 });
 t('助手长期记忆整块自然展开，待应用结果保留滚动', () => {
-  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(styles.indexOf('.assistant-memory-panel { flex: 0 0 auto; }') >= 0,
     '长期记忆不得再按 3:7 硬分高度');
   assert.ok(styles.indexOf('.assistant-memory-panel .panel-body {\n  overflow: visible;') >= 0,
@@ -2644,7 +2632,7 @@ t('便利贴 DOM 齐备且可跳转/关闭', () => {
 t('1.0.27 动态光晕已回退，静态醒目保留', () => {
   assert.ok(js.indexOf('is-glowing') < 0 && js.indexOf('syncNextActionGlow') < 0,
     '动态光晕逻辑必须已回退');
-  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(styles.indexOf('btnGlow') < 0, '光晕动画必须已回退');
   assert.ok(styles.indexOf('.btn-next {') >= 0 && styles.indexOf('.btn-step {') >= 0,
     '1.0.26 静态醒目分级必须保留');
@@ -2652,7 +2640,7 @@ t('1.0.27 动态光晕已回退，静态醒目保留', () => {
 
 console.log('\n[便利贴可见性与导入提示覆盖]');
 t('导航旁箭头与高亮、导入提示公共触发点齐备', () => {
-  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const styles = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(styles.indexOf('.nh-nav-pointing::before') >= 0, '缺少导航指向箭头');
   assert.ok(styles.indexOf('.nh-emphasize') >= 0, '缺少短暂高亮样式');
   const createFn = js.slice(js.indexOf('async function createTaskFromImport('), js.indexOf('async function refreshArchiveTasks('));
@@ -2916,7 +2904,7 @@ t('便签标题用短名且默认按标注区域识别', () => {
     && js.indexOf("(hintArrived ? '已到 ' : '下一步 → ') + label") >= 0,
     '四态文案统一短名与箭头');
   assert.ok(js.indexOf("columnMode: 'region'") >= 0
-    && js.indexOf("state.columnMode || 'region'") >= 0,
+    && !html.includes("cfgColumnMode"),
     '跨栏识别默认 region（含兜底）');
 });
 
@@ -3002,7 +2990,7 @@ t('提示词层：语境原语 + 未选择时整行不出现', () => {
   // 源码层：7 处走 subjectHead（识别 3 + 单次 1 + 判分 1 + 扣分 1 + 细则 1），
   // 兼容模式刻意只贴一行、不额外留空行，所以单独断言。
   const heads = (prompts.match(/subjectHead\(subjectContextLine\(/g) || []).length;
-  assert.equal(heads, 7, 'subjectHead 注入点数量变化：' + heads);
+  assert.equal(heads, 4, 'subjectHead 注入点数量变化：' + heads);
   assert.ok(/const scopeLine = subjectContextLine\(\{ subject, stage, note: PLAIN_OCR_SUBJECT_NOTE \}\);/.test(prompts),
     '兼容模式需走短版语境行');
   assert.ok(prompts.indexOf('...(scopeLine ? [scopeLine] : [])') >= 0, '兼容模式语境行需可整行缺席');
@@ -3015,22 +3003,19 @@ t('八个口子都收到语境行，且识别侧带防幻觉红线', () => {
   const textOf = (msgs) => msgs.map((m) => (typeof m.content === 'string' ? m.content : (m.content || []).map((c) => c.text || '').join('\n'))).join('\n');
   const scope = { subject: '化学', stage: '高中' };
 
-  const ocr = textOf(P.buildOcrMessages({ questions: qs, pages: [img], ...scope }));
-  const seg = textOf(P.buildSegmentOcrMessages({ questions: qs, segment: { index: 1, count: 2, page: 1, dataUrl: img }, ...scope }));
   const reg = textOf(P.buildRegionOcrMessages({ questions: qs, regions: [{ index: 1, qid: '16', dataUrl: img }], ...scope }));
-  const single = textOf(P.buildSinglePassMessages({ questions: qs, pages: [img], materials: {}, ...scope }));
   const grade = textOf(P.buildAiGradingMessages({ items: [{ question: qs[0], answer: '作答', confidence: 0.9 }], materials: {}, ...scope }));
   const deduct = textOf(P.buildDeductionMessages({ items: [{ question: qs[0], answer: '作答', baseScore: 3 }], materials: {}, ...scope }));
   const ref = textOf(P.buildReferenceRubricMessages({ questions: qs, referenceText: '16 答案', ...scope }));
   const plain = textOf(P.buildRegionPlainOcrMessages({ region: { qid: '16', part: 1, partCount: 1, dataUrl: img }, ...scope }));
 
-  [['整页识别', ocr], ['分栏识别', seg], ['区域识别', reg], ['单次调用', single],
+  [['区域识别', reg],
     ['AI 判分', grade], ['扣分判定', deduct], ['细则生成', ref], ['兼容模式抄录', plain]].forEach((kv) => {
     assert.ok(kv[1].indexOf('【本卷范围】高中 · 化学。') >= 0, kv[0] + ' 未注入学段/学科');
   });
 
   // 识别侧红线：只许消歧、不许补全
-  [ocr, seg, reg].forEach((t) => {
+  [reg].forEach((t) => {
     assert.ok(t.indexOf('只用于判断笔画相近的字更像哪个字') >= 0, '识别缺少"只用于消歧"定位');
     assert.ok(t.indexOf('严禁据此补全、推断、纠正或扩写') >= 0, '识别缺少禁止补全红线');
     assert.ok(t.indexOf('每个字都必须能在图上看得见') >= 0, '识别缺少"看得见"约束');
@@ -3058,8 +3043,8 @@ t('未选学段/学科时提示词与旧版本逐字一致', () => {
   const P = require(path.join(ROOT, 'src', 'prompts.js'));
   const img = 'data:image/png;base6,AAA';
   const qs = [{ id: '16', points: 6, type: 'ai', standard: 's' }];
-  const withScope = P.buildOcrMessages({ questions: qs, pages: [img], subject: '化学', stage: '高中' })[1].content[0].text;
-  const bare = P.buildOcrMessages({ questions: qs, pages: [img] })[1].content[0].text;
+  const withScope = P.buildRegionOcrMessages({ questions: qs, regions: [{ index: 1, qid: '16', dataUrl: img }], subject: '化学', stage: '高中' })[1].content[0].text;
+  const bare = P.buildRegionOcrMessages({ questions: qs, regions: [{ index: 1, qid: '16', dataUrl: img }] })[1].content[0].text;
   assert.ok(withScope.indexOf('【本卷范围】') >= 0, '对照组应含语境');
   assert.ok(bare.indexOf('【本卷范围】') < 0, '未选择时不得出现语境行');
   assert.equal(bare, withScope.split('\n').slice(2).join('\n'), '未选择时应与旧提示词逐字一致（仅少了开头两行）');
@@ -3205,7 +3190,7 @@ t('接入存档（1.3.0）：整套可命名切换，Key 策略与存档隔离�
   // 判分口径可追溯：纳入指纹（换接入=换口径），旧快照不误弹，任务快照留痕且不含 Key
   assert.ok(js.indexOf('access: accessTrace()') >= 0 && js.indexOf('function accessTrace()') >= 0,
     '配置指纹必须纳入所用接入，否则中途换模型看不出来');
-  assert.ok(js.indexOf('const FINGERPRINT_VERSION = 3;') >= 0
+  assert.ok(js.indexOf('const FINGERPRINT_VERSION = 4;') >= 0
     && js.indexOf('rr.fingerprintVersion === FINGERPRINT_VERSION') >= 0,
     '旧版本指纹口径不同，升级后首次续跑不得平白弹确认');
   assert.ok(archiveJs.indexOf('access: (() => {') >= 0 && archiveJs.indexOf('profile: String((cur && cur.name)') >= 0,
@@ -3235,7 +3220,7 @@ t('按题号指定判分接入（1.3.1）：进阶项默认关、白名单清洗
   ['channel', 'baseUrl', 'apiKey', 'model', 'endpoint', 'authType', 'extraHeaders', 'extraBody',
     'temperature', 'maxTokens', 'timeoutMs', 'maxRetries'].forEach((k) =>
     assert.ok(pipe.indexOf("'" + k + "'") >= 0, '按题通道白名单缺字段 ' + k));
-  assert.ok(/QUESTION_CHANNEL_FIELDS = \[\s*'channel', 'baseUrl', 'apiKey', 'model', 'endpoint', 'authType',\s*'extraHeaders', 'extraBody', 'temperature', 'maxTokens', 'timeoutMs', 'maxRetries'/.test(pipe),
+  assert.ok(/QUESTION_CHANNEL_FIELDS = \[\s*'policy', 'channel', 'baseUrl', 'apiKey', 'model', 'endpoint', 'authType',\s*'extraHeaders', 'extraBody', 'temperature', 'maxTokens', 'timeoutMs', 'maxRetries'/.test(pipe),
     '按题通道字段须集中成一份白名单');
   ['passMode: mainChannel.passMode', 'concurrency: mainChannel.concurrency', 'recognitionEngine: mainChannel.recognitionEngine']
     .forEach((k) => assert.ok(pipe.indexOf(k) >= 0, '按题通道不得覆盖 ' + k.split(':')[0]));
@@ -3714,6 +3699,101 @@ t('四个入口只有一个上限出口，截图只取一次且不会误填旧�
   assert.ok(/\.q-editor-ref-btns \.btn \{[^}]*border: 1px solid var\(--border-strong\)/.test(css)
     && /\.q-editor-ref-btns \.btn:hover \{[^}]*border-color: var\(--primary\)/.test(css),
     '「上传文件 / 截图」要有描边并在 hover 时转主色');
+});
+
+console.log('\n[手写答案表选择题（2.0.0）]');
+t('后端模块与路由齐备', () => {
+  assert.ok(fs.existsSync(path.join(ROOT, 'src', 'omr-handwrite.js')), '缺少 src/omr-handwrite.js');
+  assert.ok(server.indexOf("require('./src/omr-handwrite')") >= 0, 'server.js 未引入手写识别模块');
+  assert.ok(server.indexOf("pathname === '/api/omr-handwrite'") >= 0, '后端缺少手写答案表路由');
+  const hand = fs.readFileSync(path.join(ROOT, 'src', 'omr-handwrite.js'), 'utf8');
+  assert.ok(hand.indexOf("channel.channel !== 'custom'") >= 0, '手写识别要限定支持图片的自定义接口');
+  assert.ok(hand.indexOf('BAD_RESPONSE') >= 0, '一个字母都没认到时必须报错而不是静默清零');
+});
+
+t('页签改名并新增作答方式切换', () => {
+  assert.ok(html.indexOf('data-tab="omr">选择题批改<') >= 0, '页签应改名为「选择题批改」');
+  ['omrModeBubble', 'omrModeHand', 'omrGridKind', 'omrModeTip'].forEach((id) => {
+    assert.ok(html.indexOf('id="' + id + '"') >= 0, '缺少控件：' + id);
+  });
+  assert.ok(html.indexOf('class="omr-mode-btn on" type="button" id="omrModeBubble"') >= 0,
+    '默认档应是填涂框，老档案行为不变');
+});
+
+t('填涂专用参数收在侧栏末尾，切换模式不重排界面', () => {
+  const marks = html.match(/omr-bubble-only/g) || [];
+  assert.ok(marks.length >= 3, '应有「填涂框参数组 / 本块栏数 / 本块选项数」三处收拢，实际 ' + marks.length);
+  const bubbleGroup = html.indexOf('class="omr-group omr-bubble-only"');
+  const answersGroup = html.indexOf('data-omr-fold="answers"');
+  assert.ok(bubbleGroup > answersGroup && bubbleGroup > 0,
+    '填涂专用参数必须在「标准答案」之后，否则切模式时上面的控件会上下跳');
+  assert.ok(html.indexOf('id="omrModeHint"') > bubbleGroup, '手写模式的接口提示也应放在侧栏末尾');
+  assert.ok(js.indexOf('run.textContent = hand') < 0, '主按钮文案不随模式变长变短，避免工具栏重新换行');
+  assert.ok(js.indexOf("$$('.omr-bubble-only').forEach((n) => { n.hidden = hand; })") >= 0,
+    '切换模式要真正隐藏填涂专用参数');
+  assert.ok(js.indexOf("state.omr.mode !== 'hand' && state.omr.mode !== 'bubble'") >= 0, '模式值要有兜底归一化');
+});
+
+t('手写识别结果与填涂识别同形，判分链路不变', () => {
+  assert.ok(js.indexOf('async function detectHandTable(') >= 0, '缺少手写识别入口');
+  const body = js.slice(js.indexOf('async function detectHandTable('), js.indexOf('async function detectHandTable(') + 3000);
+  ['answer:', 'answers:', 'confidence:', 'reason:', 'handNote:'].forEach((k) => {
+    assert.ok(body.indexOf(k) >= 0, '手写 detections 缺字段 ' + k);
+  });
+  assert.ok(js.indexOf('state.omr.mode === \'hand\'\n            ? await detectHandTable(') >= 0,
+    'runOmr 应按模式分派识别来源');
+  assert.ok(js.indexOf('region.handBoxes = ') >= 0 && js.indexOf('handBoxes: handBoxes(r)') >= 0,
+    '格子框要随区域持久化，供底图复核');
+});
+
+t('改涂与形近只提示不拦分', () => {
+  const omr = fs.readFileSync(path.join(ROOT, 'public', 'omr.js'), 'utf8');
+  const seg = omr.slice(omr.indexOf('var handNote ='), omr.indexOf('var needsAttention ='));
+  assert.ok(seg.indexOf('reasons.push') < 0, 'handNote 不得进入 reasons（进 reasons 会被判 0 分）');
+  assert.ok(omr.indexOf('!!handNote') >= 0, 'needsAttention 要包含手写提示，才能进待核清单');
+  assert.ok(omr.indexOf("d.status === 'uncertain' || /识别不确定/.test") >= 0, '填涂模式的不确定判定保持不变');
+});
+
+t('底图与结果行双向定位', () => {
+  assert.ok(js.indexOf('function renderOmrHandBoxes(') >= 0, '缺少手写格子叠加层');
+  assert.ok(js.indexOf("state.omr.selQid = Number(box.dataset.qid) || 0;") >= 0, '点原图格子要能选中该题');
+  assert.ok(js.indexOf("state.omr.selQid = Number(cell.dataset.qid) || 0;") >= 0, '点结果格子要能定位原图格子');
+  assert.ok(js.indexOf('attention: !!r.needsAttention') >= 0, '预览行要带待核标记');
+});
+
+t('结果区与底图同屏：筛选、就地改判、本页汇总都接上', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  ['btnOmrFilterAll', 'btnOmrFilterWarn', 'omrFix', 'omrSummary'].forEach((id) => {
+    assert.ok(html.indexOf('id="' + id + '"') >= 0, '缺少控件：' + id);
+  });
+  assert.ok(js.indexOf("const key = 'obj:' + qid;") >= 0,
+    '改判要写进与「评分结果」页同一个 obj: 命名空间，不能两处各存一套');
+  assert.ok(js.indexOf('core.scoreChoice(') >= 0, '改判分数必须按判分规则重算');
+  assert.ok(js.indexOf("recordRevision(g, '教师校正')") >= 0, '改判前要留一步撤销');
+  assert.ok(js.indexOf('function omrPreviewRows(') >= 0,
+    '结果区要跟随当前这张卡，而不是固定读第一次识别的缓存');
+  assert.ok(js.indexOf('const answers = omrPreviewRows();') >= 0, '底图叠加层的待核色块要跟着校正结果走');
+  assert.ok(css.indexOf('.omr-stage-col .anno-stage {') >= 0, '底图要限高，否则结果区被顶到屏幕外');
+});
+
+t('新增样式只用设计令牌', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const seg = css.slice(css.indexOf('.omr-mode-seg {'), css.indexOf('.omr-hand-note {'));
+  assert.ok(seg.length > 200, '未找到手写模式样式段');
+  assert.ok(!/#[0-9a-fA-F]{3,6}/.test(seg), '手写模式样式不应写死颜色');
+  ['.omr-mode-seg', '.omr-mode-btn', '.omr-sample-box.hand', '.omr-hand-note'].forEach((s) => {
+    assert.ok(css.indexOf(s) >= 0, 'styles.css 缺少 ' + s);
+  });
+  const grid = css.slice(css.indexOf('.omr-preview {'), css.indexOf('.omr-preview-filter {'));
+  assert.ok(grid.length > 400, '未找到识别结果网格样式段');
+  assert.ok(!/#[0-9a-fA-F]{3,6}/.test(grid), '结果网格样式不应写死颜色');
+  ['.omr-cell.ok', '.omr-cell.err', '.omr-cell.warn', '.omr-cell.miss'].forEach((s) => {
+    assert.ok(css.indexOf(s + ' ') >= 0 || css.indexOf(s + ' {') >= 0, '结果格子缺少状态样式 ' + s);
+  });
+  assert.ok(/\.omr-cell\.err \{[^}]*background: color-mix/.test(css),
+    '判错要成色块底色，不能只把字母染红');
+  assert.ok(/\.omr-cell\.miss \{[^}]*color-mix\(in srgb, var\(--danger\) 20%/.test(css),
+    '没认到要比判错再重一档，两者靠深浅区分');
 });
 
 console.log('\n通过 ' + passed + ' 项，失败 ' + failed + ' 项\n');

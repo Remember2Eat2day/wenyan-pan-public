@@ -21,7 +21,7 @@ const KEY_FILES = [
   'public/task-archive.js', 'public/vendor/pdfjs/pdf.min.mjs',
   'public/vendor/pdfjs/pdf.worker.min.mjs', 'public/vendor/pdfjs/LICENSE',
   'src/assistant.js', 'src/prompts.js', 'src/pipeline.js', 'src/grader.js',
-  'src/llm.js', 'src/advice.js', 'src/omr-locate.js', 'src/ocr-local.js', 'src/presets.js',
+  'src/llm.js', 'src/advice.js', 'src/omr-locate.js', 'src/omr-handwrite.js', 'src/ocr-local.js', 'src/presets.js',
   'server.js', 'electron/main.js', 'electron/preload.js', 'electron/archive.js'
 ];
 

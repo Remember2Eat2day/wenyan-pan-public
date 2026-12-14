@@ -1,6 +1,6 @@
 {
   "name": "wenyan-pan",
-  "version": "1.7.13",
+  "version": "2.2.0",
   "private": true,
   "description": "文砚判：内置浏览器界面 + 可配置 AI 大模型接口识别 + 规则化自动比对评分 + 人工复核",
   "main": "electron/main.js",
@@ -39,6 +39,7 @@
       "server.js",
       "src/**/*",
       "public/**/*",
+      "!public/*.pdf",
       "package.json"
     ],
     "extraResources": [
@@ -53,14 +54,18 @@
       {
         "from": "vendor/align/dist",
         "to": "align",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",
@@ -72,7 +77,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "文砚判",
-      "installerLanguages": ["zh_CN", "en_US"],
+      "installerLanguages": [
+        "zh_CN",
+        "en_US"
+      ],
       "language": "2052"
     },
     "compression": "maximum"

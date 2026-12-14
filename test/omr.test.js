@@ -504,5 +504,29 @@ t('多选题：填涂数超过上限直接 0 分', () => {
   assert.ok(/超过上限/.test(r.results[0].reason));
 });
 
+console.log('\n[就地改判 scoreChoice 与整批判分口径一致]');
+[
+  ['B', 'B', { mode: 'single' }, 2],
+  ['C', 'B', { mode: 'single' }, 2],
+  ['', 'B', { mode: 'single' }, 2],
+  ['B', '', { mode: 'single' }, 2],
+  ['bd', 'B D', { mode: 'exact', maxSelect: 3 }, 4],
+  ['BD', 'DB', { mode: 'exact', maxSelect: 3 }, 4],
+  ['B', 'BD', { mode: 'exact', maxSelect: 3 }, 4],
+  ['ABD', 'ABD', { mode: 'partial', maxSelect: 3, correctPoint: 2, wrongPoint: -1 }, 6],
+  ['ABCE', 'ABC', { mode: 'partial', maxSelect: 3, correctPoint: 2, wrongPoint: 0 }, 6],
+  ['AC', 'ABD', { mode: 'partial', maxSelect: 3, correctPoint: 2, wrongPoint: -1 }, 6]
+].forEach(([ans, std, rule, point]) => {
+  t(`判分一致：${ans || '空'} vs 标准 ${std || '空'}（${rule.mode}）`, () => {
+    const batch = multiResult(ans, std, rule, point);
+    assert.strictEqual(O.scoreChoice(ans, std, rule, point), batch.results[0].score);
+  });
+});
+
+t('scoreChoice 满分不会溢出、负扣分不出现', () => {
+  assert.strictEqual(O.scoreChoice('AB', 'AB', { mode: 'partial', maxSelect: 3, correctPoint: 9, wrongPoint: -9 }, 6), 6);
+  assert.strictEqual(O.scoreChoice('AX', 'AB', { mode: 'partial', maxSelect: 3, correctPoint: 2, wrongPoint: -5 }, 6), 0);
+});
+
 console.log(`\n结果：${passed} 通过 / ${failed} 失败\n`);
 process.exit(failed ? 1 : 0);

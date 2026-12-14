@@ -135,18 +135,14 @@ function t(name, fn) {
     assert.ok(localLogSeen, '未观察到本地识别日志');
   });
 
-  console.log('④ 非 region 模式选本地引擎 → 明确提示仍走云端');
-  let hintSeen = false;
-  try {
-    await analyzeSheet({
+  const rejected = await analyzeSheet({
       sheet: { id: 's2', name: '整页卡', columnMode: 'page', pages: [fix.r17], dataUrl: fix.r17 },
       channel: { channel: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'x', model: 'x', recognitionEngine: 'local', timeoutMs: 2000, maxRetries: 0, concurrency: 1 },
       grading: { questions, confidenceThreshold: 0.75, rounding: 0.5 },
-      logger: (m) => { if (m.indexOf('本地引擎暂只支持答题区域模式') >= 0) hintSeen = true; }
+      logger: () => {}
     });
-  } catch (e) { /* 同上 */ }
-  await t('整页模式给出"仅支持答题区域模式"提示', () => {
-    assert.ok(hintSeen, '未观察到模式提示日志');
+  await t('拒绝退回整页识别，也不转云端', () => {
+    assert.equal(rejected.error.code,'REGIONS_REQUIRED');
   });
 
   ocr.shutdownOcr();

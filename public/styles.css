@@ -1831,26 +1831,72 @@ body.dark .anno-box { background: rgba(91, 141, 250, .18); }
 .omr-preview-panel {
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 11px;
 }
-.omr-preview { max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
-.omr-preview-head, .omr-preview-row {
-  display: grid;
-  grid-template-columns: 40px minmax(72px, 1fr) minmax(72px, 1fr) 44px minmax(140px, 2.6fr);
-  gap: 8px; align-items: center; padding-left: 7px; padding-right: 7px;
+/* 识别结果改成格子网格：一屏看全 15—30 题，说明走 aria-label 与选中后的改判条 */
+.omr-preview {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px;
+  max-height: 224px; overflow-y: auto; align-content: start;
 }
-.omr-preview-head {
-  font-size: var(--fs-caption); color: var(--text-3); padding-top: 0; padding-bottom: 2px;
-  border: 1px solid transparent;
+.omr-cell {
+  font: inherit; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  min-height: 46px; padding: 4px 3px; cursor: pointer; text-align: center;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
-.omr-preview-row {
-  padding-top: 4px; padding-bottom: 4px; border-radius: var(--radius-sm);
-  background: var(--panel-2); border: 1px solid var(--border); font-size: var(--fs-caption);
+.omr-cell:hover { border-color: var(--border-strong); }
+.omr-cell .omr-cell-no { font-size: var(--fs-caption); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.omr-cell .omr-cell-an {
+  font-size: var(--fs-body-lg); font-weight: var(--fw-semibold); color: var(--text-2); line-height: 1.15;
+  overflow-wrap: anywhere; word-break: break-word; font-variant-numeric: tabular-nums;
 }
-.omr-preview-row.review { border-color: var(--warn); background: var(--warn-soft); }
-.omr-preview-row .omr-cell-answer {
-  overflow-wrap: anywhere; word-break: break-word; line-height: 1.35;
-  font-variant-numeric: tabular-nums;
+.omr-cell.ok .omr-cell-an { color: var(--success); }
+.omr-cell.err .omr-cell-an { color: var(--danger); }
+/* 判错要成色块，不只字母变色：扫一眼就能看出哪几题错，不必逐格读字母颜色 */
+.omr-cell.err { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.omr-cell.warn { border-color: var(--warn); background: var(--warn-soft); }
+.omr-cell.miss { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 20%, transparent); }
+.omr-cell.miss .omr-cell-an { color: var(--danger); }
+.omr-cell.sel { outline: 2px solid var(--primary); outline-offset: -1px; }
+.omr-preview-filter { margin-left: auto; display: inline-flex; gap: 4px; }
+.omr-filter-pill {
+  font: inherit; font-size: var(--fs-caption); color: var(--text-2); cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); padding: 2px 10px;
 }
-.omr-preview-row .omr-cell-reason { overflow-wrap: anywhere; word-break: break-word; line-height: 1.4; }
+.omr-filter-pill.on { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
+.omr-filter-pill:disabled { color: var(--text-3); border-color: var(--border); cursor: default; }
+/* 选中那题的改判条：字母直接点，改完立刻重算 */
+.omr-fix {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding: 8px 9px;
+  background: var(--primary-softer); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-size: var(--fs-caption); color: var(--text-2);
+}
+.omr-fix[hidden] { display: none; }
+.omr-fix-lab { font-weight: var(--fw-semibold); color: var(--text-1); }
+.omr-fix-opt {
+  font: inherit; font-weight: var(--fw-semibold); min-width: 30px; padding: 3px 0; cursor: pointer;
+  color: var(--text-2); background: var(--panel); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.omr-fix-opt:hover { color: var(--primary); border-color: var(--primary); }
+.omr-fix-opt.hit { color: var(--success); border-color: var(--success); }
+.omr-fix-opt.miss { color: var(--danger); border-color: var(--danger); }
+.omr-fix-undo {
+  font: inherit; font-size: var(--fs-caption); cursor: pointer; color: var(--text-2);
+  background: none; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); padding: 2px 10px;
+}
+.omr-fix-why { flex: 1 1 100%; color: var(--text-3); line-height: 1.5; overflow-wrap: anywhere; }
+/* 本页汇总：不用切到评分结果页也能看到得分与待核数 */
+.omr-summary {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px; margin-top: 8px;
+  padding: 7px 9px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-size: var(--fs-caption); color: var(--text-2);
+}
+.omr-summary[hidden] { display: none; }
+.omr-sum { display: inline-flex; align-items: baseline; gap: 4px; }
+.omr-sum b { font-size: var(--fs-label); font-weight: var(--fw-semibold); color: var(--text-1); font-variant-numeric: tabular-nums; }
+.omr-sum.good b { color: var(--success); }
+.omr-sum.bad b { color: var(--danger); }
+.omr-sum.warn b { color: var(--warn); }
+.omr-sum-note { color: var(--text-3); }
+/* 底图限高：不然识别结果与汇总会被顶到屏幕外，得滚很久才看到 */
+.omr-stage-col .anno-stage { min-height: 200px; max-height: 44vh; }
 .omr-count-warn { color: var(--danger, #c0392b); font-weight: var(--fw-semibold); margin-left: 6px; }
 .omr-count-warn[hidden] { display: none !important; }
 .omr-grid-box {
@@ -1893,6 +1939,28 @@ body.dark .anno-box { background: rgba(91, 141, 250, .18); }
   color: var(--primary); background: var(--panel); padding: 1px 2px; border-radius: 2px;
   font-family: var(--mono);
 }
+/* 选择题作答方式切换（2.0.0）：填涂框与手写表格共用同一套配置和结果区，只在页签顶部切档。
+   切到手写表格时靠 .omr-bubble-only + 全局 [hidden] 兜底收掉逐格采样才需要的参数。 */
+.omr-mode-seg {
+  display: inline-flex; gap: 3px; padding: 2px; align-self: center;
+  background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: var(--radius-pill);
+}
+.omr-mode-btn {
+  font: inherit; font-size: var(--fs-caption); font-weight: var(--fw-semibold);
+  color: var(--text-2); background: none; border: 0; border-radius: var(--radius-pill);
+  padding: 3px 10px; cursor: pointer;
+}
+.omr-mode-btn:hover { color: var(--primary); }
+.omr-mode-btn.on { color: var(--on-accent); background: var(--primary); }
+.omr-hand-note { margin: 2px 0 0; padding: 6px 8px; font-size: var(--fs-caption); color: var(--text-2);
+  background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius-sm); }
+/* 手写表格的格子框来自模型，只用来对照原图，框歪不影响成绩，所以只描边不铺底。 */
+.omr-sample-box.hand {
+  border: 1px solid var(--primary); background: transparent; pointer-events: auto; cursor: pointer;
+}
+.omr-sample-box.hand.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.omr-sample-box.hand.miss { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.omr-sample-box.hand.sel { border-width: 2px; box-shadow: 0 0 0 2px var(--state-bg); }
 /* 题目类别徽章 */
 .badge.obj { background: var(--purple); color: var(--on-accent); }
 .badge.subj { background: var(--primary); color: var(--on-accent); }
@@ -1962,7 +2030,7 @@ body.dark .anno-box { background: rgba(91, 141, 250, .18); }
 }
 .qid-crop-wrap {
   position: relative; display: inline-block; max-width: 100%; line-height: 0;
-  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  outline: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--panel-2); overflow: hidden; cursor: crosshair; touch-action: none;
 }
 .qid-crop-wrap img { display: block; max-width: 100%; max-height: calc(94vh - 104px); user-select: none; }
@@ -4097,3 +4165,16 @@ body:not(.dark) .confirm-card {
  * 一个刚好 4.5:1 的 --on-softer（与 --send-bg 同构的 softerInk），CSS 侧只把这四处文字的
  * color 从 var(--primary) 改读 var(--on-softer)。普通底面上 --on-softer 与 --primary 几乎同值，
  * 「主色=可点」的语义不变；以后新增被抬起的卡也不需要再动这里。 */
+
+.wy-desk {width:min(850px,92vw); max-height:85vh; padding:24px; color:inherit; background:var(--panel,#fff); border:1px solid #8793a24d; border-radius:16px; box-shadow:0 12px 64px #16213230; overflow:auto}
+.wy-desk::backdrop {background:#0b1c3659}
+.wy-desk header,.wy-line {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.wy-desk header {justify-content:space-between;margin-bottom:16px}
+.wy-desk :is(.btn,input,select),.calibration-body details .btn {margin:4px;max-width:100%}
+.wy-desk input[type=number]{width:9em}
+.wy-desk p,.calibration-body details p {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.wy-desk td,.wy-desk section,.calibration-body details,.wy-line {padding:10px 6px;border-bottom:1px solid #8793a240}
+.calibration-body details summary {cursor:pointer;font-weight:var(--fw-semibold)}
+.calibration-body details textarea {width:100%;padding:10px;resize:vertical}
+
+.wy-policy-fold>summary {cursor:pointer; padding:10px 0; font-weight:var(--fw-semibold)}

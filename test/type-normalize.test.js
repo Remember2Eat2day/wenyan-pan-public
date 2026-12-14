@@ -57,8 +57,7 @@ console.log('\n[前端创建路径与旧数据自愈]');
 t('前端不再创建 essay 题型', () => {
   const appJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
   assert.ok(appJs.indexOf("type: 'essay',") < 0, '前端任何创建路径都不得再写入 essay');
-  const legacyCopy = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-  assert.ok(legacyCopy.indexOf("type: 'essay',") < 0, '根目录旧副本也不得残留 essay 创建路径');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'app.js')), '根目录不应重新引入旧版入口');
 });
 t('loadSettings 对已保存旧题目做自愈归一化', () => {
   const appJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');

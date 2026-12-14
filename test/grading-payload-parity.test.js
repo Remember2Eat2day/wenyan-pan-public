@@ -22,14 +22,14 @@ function appWith(settings) {
   return env;
 }
 
-test('gradingSnapshot 齐备八个字段', () => {
+test('gradingSnapshot 含总体说明及所有判分字段', () => {
   const { app } = appWith({
     image: { ignoreRedInk: true },
     grading: { questions: [{ id: 'Q1', points: 4 }], subject: '数学', stage: '高中', confidenceThreshold: 0.6, rounding: 1, notes: 'x' }
   });
   const g = app.gradingSnapshot();
   assert.deepStrictEqual(Object.keys(g).sort(), [
-    'confidenceThreshold', 'ignoreRedInk', 'materials', 'questionChannels', 'questions', 'rounding', 'stage', 'subject'
+    'confidenceThreshold', 'ignoreRedInk', 'materials', 'notes', 'questionChannels', 'questions', 'rounding', 'stage', 'subject'
   ].sort(), 'grading 段字段集不符：' + Object.keys(g).join(','));
 });
 

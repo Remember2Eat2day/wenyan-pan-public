@@ -415,7 +415,7 @@ const MOCK_SOURCE = `(function(){
     });
   })()`));
   check('清理只删原图，成绩仍保留', cleaned.originals === 0 && cleaned.imagesCleaned === true && cleaned.score === 5, cleaned);
-  check('清理后显示仅保留成绩且不可继续', cleaned.badge === '仅保留成绩' && cleaned.continueDisabled === true, cleaned);
+  check('清理后仍可继续查看历史成绩', cleaned.badge === '仅保留成绩' && cleaned.continueDisabled === false, cleaned);
 
   const renamed = JSON.parse(await cdp.eval(`(async function(){
     closeTaskGroupModal();
