@@ -1828,9 +1828,10 @@ t('单份答题卡重新阅卷：只处理选中一份、旧成绩失败可恢�
   assert.ok(run.indexOf("if (state.runStage !== 'idle') return;") >= 0, 'runStage 门禁阻止并发阅卷');
   assert.ok(run.indexOf('scheduleArchiveSave();') >= 0, '单份结果结束即落盘（1.1.0 起整批也立即落盘续跑快照）');
   assert.ok(js.indexOf("reBtn.disabled = (state.runStage || 'idle') !== 'idle';") >= 0, '阅卷进行中按钮禁用');
-  assert.ok(js.indexOf("runGrading(f.id)") >= 0, '按钮以组 id 调起单份阅卷');
-  // 列表按钮：组首页才有，续页只有并入/独立
-  assert.ok(js.indexOf('const isGroupHead = idx === 0 || !f.continuation;') >= 0, '组首页判定（续页不重复给按钮）');
+  assert.ok(js.indexOf("runGrading(g.id)") >= 0, '按钮以组 id 调起单份阅卷');
+  // 2.2.3：列表行＝份，重新阅卷直接挂在份上；并入/独立移到预览页条（按情境显示）
+  assert.ok(js.indexOf('shown.forEach((g) => {') >= 0, '列表必须按份渲染行');
+  assert.ok(js.indexOf('function sheetStatusOf(') >= 0, '份级状态需有统一判定');
   assert.ok(js.indexOf("'link-btn sheet-link sheet-regrade', '重新阅卷'") >= 0, '重新阅卷按钮类名与文案');
   // 单份完成/进行中文案与 runSingle 复位
   assert.ok(js.indexOf('state.runSingle = single;') >= 0 && js.indexOf('state.runSingle = false;') >= 0, 'runSingle 置位与复位');
@@ -1926,19 +1927,20 @@ t('评阅情况检索与流程按钮醒目化：姓名筛选、识别题号状�
   assert.ok(cards.indexOf('搜索姓名 / 班级 / 原文件名') >= 0, '搜索框需说明可匹配身份与原文件名');
   assert.ok(cssNow.indexOf('.sheet-name-search') >= 0, '搜索框需有 pane-head 内的独立样式');
   assert.ok(js.indexOf('function sheetSearchKeyword()') >= 0
-    && js.indexOf('function visibleSheetEntries()') >= 0, '需有独立检索与筛选函数');
+    && js.indexOf('function visibleSheetGroups()') >= 0, '需有独立检索与筛选函数');
   const list = js.slice(js.indexOf('function renderSheetList()'), js.indexOf('function activeFile()'));
-  assert.ok(list.indexOf('const entries = visibleSheetEntries()') >= 0
-    && list.indexOf('entries.forEach(({ f, idx }) =>') >= 0, '列表必须按检索结果渲染');
+  assert.ok(list.indexOf('const shown = visibleSheetGroups()') >= 0
+    && list.indexOf('shown.forEach((g) => {') >= 0, '列表必须按检索结果（份）渲染');
   assert.ok(list.indexOf('没有匹配的答题卡') >= 0, '需有明确的无结果提示');
-  assert.ok(list.indexOf('匹配 ${entries.length} 张') >= 0, '需显示当前匹配张数');
+  assert.ok(list.indexOf('匹配 ${shown.length} 份') >= 0, '需显示当前匹配份数');
   assert.ok(list.indexOf('state.activeFileId') >= 0 && list.indexOf('f.id === state.activeFileId') >= 0,
     '筛选后仍需保留当前选中态高亮');
   assert.ok(js.indexOf("sheetNameSearch.addEventListener('input', debounce(() => renderSheetList(), 200))") >= 0,
     '搜索输入/清空需直接重渲染列表');
   const groupFilter = js.slice(js.indexOf('function identityTextOfGroup('), js.indexOf('function renderSheetList()'));
-  assert.ok(groupFilter.indexOf('buildAllGroups()') >= 0
-    && groupFilter.indexOf('ids.add(f.id)') >= 0, '按份筛选需保留多页卷全部页');
+  assert.ok(groupFilter.indexOf('function visibleSheetGroups()') >= 0
+    && groupFilter.indexOf('identityTextOfGroup(g).indexOf(kw)') >= 0,
+    '检索需按份命中（身份/任一页文件名整份保留）');
   assert.ok(groupFilter.indexOf('res && res.studentName') >= 0
     && groupFilter.indexOf('res && (res.className || res.class)') >= 0, '筛选口径需复用评分结果身份字段');
   // 识别题号按钮状态：只切 class，不动 disabled / click 绑定
@@ -2099,7 +2101,7 @@ t('U1–U5：底部状态条 / 防抖懒加载 / 确认卡片 / 键盘可达 / �
   });
   assert.ok(cssU.indexOf('.task-status-bar') >= 0, 'styles.css 缺少 .task-status-bar');
   // U2 防抖 + 缩略图懒加载
-  ['function debounce', 'function lazyObserve', "new IntersectionObserver", "im.dataset.src = f.thumb"]
+  ['function debounce', 'function lazyObserve', "new IntersectionObserver", "im.dataset.src = head.thumb"]
     .forEach((s) => { assert.ok(js.indexOf(s) >= 0, 'app.js 缺少 U2 实现：' + s); });
   assert.ok(js.indexOf('debounce(() => renderScoreStudentList(), 200)') >= 0
     && js.indexOf('debounce(() => renderSheetList(), 200)') >= 0, '搜索框需统一 200ms 防抖');
@@ -2111,7 +2113,9 @@ t('U1–U5：底部状态条 / 防抖懒加载 / 确认卡片 / 键盘可达 / �
   assert.ok(cssU.indexOf('.confirm-card') >= 0, 'styles.css 缺少 .confirm-card');
   // U4 键盘可达：动态行补 tabindex + Enter/空格
   assert.ok(js.indexOf('function makeRowKeyboardAccessible') >= 0, '缺少键盘可达工具');
-  assert.ok(js.indexOf('makeRowKeyboardAccessible(item, () => setActiveFile(f.id)') >= 0, '答题卡列表项需键盘可达');
+  // 2.2.3：行＝份后键盘可达走 pick 闭包（已在该份内保持当前页，否则回首页）
+  assert.ok(js.indexOf('const pick = () => { if (!inSheet) setActiveFile(head.id); };') >= 0
+    && js.indexOf('makeRowKeyboardAccessible(item, pick,') >= 0, '答题卡列表项需键盘可达');
   assert.ok(js.indexOf('makeRowKeyboardAccessible(item, () => setScoreStudent(g.id)') >= 0, '成绩学生列表项需键盘可达');
   assert.ok(js.indexOf("makeRowKeyboardAccessible(item, () => {") >= 0, '卡片列表项需键盘可达');
   assert.ok(js.indexOf("tr.tabIndex = 0; tr.setAttribute('role', 'row')") >= 0, '薄弱表行需可 Tab 聚焦');
@@ -3870,6 +3874,41 @@ t('打印与分析卡导出隐去壁纸，层级在色场之下', () => {
   assert.ok(css.includes('body.printing-cards #wallpaper'), '考试分析卡打印同样隐去');
   assert.ok(css.includes('#wallpaper { z-index: -3;') && css.includes('#wallDim { z-index: -2;'),
     '叠层顺序固定：body 底色→壁纸→压暗纱→色场→内容');
+});
+
+/* ---------------- 评阅列表按份 + 预览页条（2.2.3） ---------------- */
+console.log('\n[评阅列表按份 / 预览页条]');
+t('预览页条 DOM 齐备且在 previewWrap 之外', () => {
+  ['#previewPageBar', '#previewPages', '#previewPageLabel', '#btnSplitPage', '#btnMergeSheet'].forEach((id) => {
+    assert.ok(html.includes('id="' + id.slice(1) + '"'), 'index.html 缺少 ' + id);
+  });
+  const barAt = html.indexOf('id="previewPageBar"');
+  const wrapAt = html.indexOf('id="previewWrap"');
+  assert.ok(barAt > 0 && wrapAt > barAt, '页条必须是 previewWrap 的兄弟节点（renderPreview 会清空 wrap 内容）');
+  assert.ok(html.includes('id="previewPageBar" hidden'), '无多页可翻且不可并时整条隐藏');
+});
+t('renderPreview 首行驱动页条，空选自动收起', () => {
+  const rp = js.slice(js.indexOf('function renderPreview()'), js.indexOf('function renderOcr()'));
+  assert.ok(rp.indexOf('renderPreviewPageBar(f);') >= 0, 'renderPreview 必须刷新页条');
+  assert.ok(js.indexOf("if (!f) { bar.hidden = true; return; }") >= 0, '未选中时页条收起');
+});
+t('页条按钮按情境显示：非首页可拆、整份非第一份可并', () => {
+  assert.ok(js.indexOf('sp.hidden = !(n > 1 && idx > 1);') >= 0, '独立成卷仅对非首页出现');
+  assert.ok(js.indexOf('const canMerge = gi > 0 && !!g && g.files[0] === f;') >= 0, '并入仅对整份（非第一份）出现');
+  assert.ok(js.indexOf('function splitActivePageFromSheet') >= 0 && js.indexOf('function mergeActiveSheetIntoPrev') >= 0,
+    '拆并处理函数需存在');
+  assert.ok(js.indexOf("btnSplitPage.addEventListener('click', splitActivePageFromSheet)") >= 0
+    && js.indexOf("btnMergeSheet.addEventListener('click', mergeActiveSheetIntoPrev)") >= 0, '按钮需绑定');
+});
+t('拆并语义与旧行内按钮一致：清结果清状态并全量重渲染', () => {
+  const sp = js.slice(js.indexOf('function splitActivePageFromSheet'), js.indexOf('function mergeActiveSheetIntoPrev'));
+  const mg = js.slice(js.indexOf('function mergeActiveSheetIntoPrev'), js.indexOf('/* ------------------------- 识别题号'));
+  [sp, mg].forEach((seg) => {
+    assert.ok(seg.indexOf('f.continuation =') >= 0 && seg.indexOf('f.result = null;') >= 0
+      && seg.indexOf('f.status = ') >= 0 && seg.indexOf('saveSettings();') >= 0
+      && seg.indexOf('renderSheetList();') >= 0 && seg.indexOf('renderPreview();') >= 0,
+      '拆并后需作废该页结果并重渲染列表/预览');
+  });
 });
 
 console.log('\n通过 ' + passed + ' 项，失败 ' + failed + ' 项\n');

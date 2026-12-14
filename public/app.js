@@ -10846,21 +10846,21 @@ function identityTextOfFile(f) {
     res && res.grade, res && (res.className || res.class), res && res.studentName
   ].filter(Boolean).join(' ').toLowerCase();
 }
-function visibleSheetEntries() {
-  const all = state.files.map((f, idx) => ({ f, idx }));
+/** 2.2.3：列表行＝一份答题卡（与评分结果侧栏同单位）；检索按份命中（身份/任一页文件名）。 */
+function visibleSheetGroups() {
+  const groups = buildAllGroups();
   const kw = sheetSearchKeyword();
-  if (!kw) return all;
-  // 按份筛选：多页卷只要首页身份命中，整组页都保留；续页自身身份命中也单独兜底。
-  const ids = new Set();
-  buildAllGroups().forEach((g) => {
-    if (identityTextOfGroup(g).indexOf(kw) >= 0) {
-      (g.files || []).forEach((f) => ids.add(f.id));
-    }
-  });
-  state.files.forEach((f) => {
-    if (identityTextOfFile(f).indexOf(kw) >= 0) ids.add(f.id);
-  });
-  return all.filter((x) => ids.has(x.f.id));
+  if (!kw) return groups;
+  return groups.filter((g) => identityTextOfGroup(g).indexOf(kw) >= 0);
+}
+
+/** 份级状态：有结果即已阅；无结果但任一页失败/停止按对应态；否则待阅。 */
+function sheetStatusOf(g) {
+  const fs = (g && g.files) || [];
+  if (fs.some((f) => (f.status === 'done' && f.result) || f.omrResult)) return 'done';
+  if (fs.some((f) => f.status === 'error')) return 'error';
+  if (fs.some((f) => f.status === 'stopped')) return 'stopped';
+  return 'pending';
 }
 
 function renderSheetList() {
@@ -10872,14 +10872,14 @@ function renderSheetList() {
   const sheetCount = groups.length;
 
   const regCount = groups.filter(g => regionsForGroup(g).length).length;
-  const entries = visibleSheetEntries();
   const kw = sheetSearchKeyword();
+  const shown = visibleSheetGroups();
   $('#cardsHint').textContent = state.files.length
     ? `共 ${state.files.length} 张图片 · ${sheetCount} 份答题卡` +
       (regCount ? ` · ${regCount} 份按区域识别` : '') +
-      (kw ? ` · 匹配 ${entries.length} 张` : '')
+      (kw ? ` · 匹配 ${shown.length} 份` : '')
     : '尚未导入图片';
-  if (!state.files.length || !entries.length) {
+  if (!state.files.length || !shown.length) {
     box.appendChild(el('div', 'empty', state.files.length
       ? '没有匹配的答题卡，请换个姓名 / 班级 / 文件名，或清空搜索框'
       : '上传答题卡后将在这里显示列表'));
@@ -10888,87 +10888,65 @@ function renderSheetList() {
     renderPdfPageModeAvailability();
     return;
   }
-  const pageInfo = new Map();
-  groups.forEach(g=>g.files.forEach((f,i)=>pageInfo.set(f,{index:i+1,total:g.files.length,group:g})));
-  entries.forEach(({ f, idx }) => {
-    const info = pageInfo.get(f) || pageInfoOf(f);
-    const item = el('div', 'sheet-item' + (f.id === state.activeFileId ? ' active' : ''));
-    if (f.thumb) {
+  // 行＝份（2.2.3）：与评分结果侧栏同单位；翻页与「独立/并入」收进预览区页条（renderPreviewPageBar）。
+  shown.forEach((g) => {
+    const head = g.files[0];
+    const inSheet = g.files.some((f) => f.id === state.activeFileId);
+    const item = el('div', 'sheet-item' + (inSheet ? ' active' : ''));
+    if (head.thumb) {
       const im = el('img', 'sheet-thumb');
-      im.alt = f.name;
-      im.dataset.src = f.thumb;   // U2：进入视口才解码，占位保留固定尺寸防列表跳动
+      im.alt = head.name;
+      im.dataset.src = head.thumb;   // U2：进入视口才解码，占位保留固定尺寸防列表跳动
       im.loading = 'lazy';
       item.appendChild(im);
       lazyObserve(im);
     }
     const meta = el('div', 'sheet-meta');
-    const shownName = displayNameOfFile(f);
+    const shownName = displayNameOfGroup(g) || head.name;
     meta.appendChild(el('div', 'sheet-name', shownName));
     const sub = el('div', 'sheet-sub');
-    if (shownName && shownName !== f.name) {
-      sub.appendChild(el('span', 'muted', '原文件：' + f.name));
+    if (shownName && shownName !== head.name) {
+      sub.appendChild(el('span', 'muted', '原文件：' + head.name));
     }
-    const badgeClass = f.status === 'done' ? 'done' : f.status === 'error' ? 'error'
-      : f.status === 'stopped' ? 'review' : 'pending';
-    const badgeText = f.status === 'done' ? '已阅' : f.status === 'error' ? '失败'
-      : f.status === 'stopped' ? '已停止' : '待阅';
-    const badge = el('span', 'badge ' + badgeClass, badgeText);
-    sub.appendChild(badge);
-    if (info.total > 1) {
-      sub.appendChild(el('span', 'badge page', `第 ${info.index} 页 / 共 ${info.total} 页`));
+    const st = sheetStatusOf(g);
+    const badgeClass = st === 'done' ? 'done' : st === 'error' ? 'error'
+      : st === 'stopped' ? 'review' : 'pending';
+    const badgeText = st === 'done' ? '已阅' : st === 'error' ? '失败'
+      : st === 'stopped' ? '已停止' : '待阅';
+    sub.appendChild(el('span', 'badge ' + badgeClass, badgeText));
+    if (g.files.length > 1) {
+      sub.appendChild(el('span', 'badge page', `共 ${g.files.length} 页`));
     }
-    if (f.continuation) {
-      sub.appendChild(el('span', 'badge cont', '续页'));
-    }
-    if (f.dataUrl && !f.sourceFile && !f._srcInfo) {
+    if (g.files.some((f) => f.dataUrl && !f.sourceFile && !f._srcInfo)) {
       sub.appendChild(el('span', 'badge missing-src', '原图缺失'));
     }
-    if (f.status === 'done' && f.result) {
-      sub.appendChild(el('span', null, `${f.result.total}/${f.result.fullScore} 分`));
+    const res = groupResult(g) || groupOmrResult(g);
+    if (st === 'done' && res && res.total != null && res.fullScore != null) {
+      sub.appendChild(el('span', null, `${res.total}/${res.fullScore} 分`));
     } else {
-      sub.appendChild(el('span', null, fmtSize(f.size)));
+      sub.appendChild(el('span', null, fmtSize(g.files.reduce((s, f) => s + (Number(f.size) || 0), 0))));
     }
     meta.appendChild(sub);
 
-    // 工具行：组首页给「重新阅卷」；非首页给「并入上一张 / 独立成卷」
-    const isGroupHead = idx === 0 || !f.continuation;
-    if (isGroupHead || idx > 0) {
-      const tools = el('div', 'sheet-tools');
-      if (isGroupHead) {
-        const reBtn = el('button', 'link-btn sheet-link sheet-regrade', '重新阅卷');
-        reBtn.title = '只重新识别并评分这一份答题卡，覆盖其旧成绩；其他答题卡不受影响（人工校正保留）';
-        reBtn.disabled = (state.runStage || 'idle') !== 'idle';
-        if (isLitePackage()) reBtn.title = LITE_NO_IMAGE_TIP + '，无法重新阅卷；成绩与导出不受影响';
-        reBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (isLitePackage()) { toast(LITE_NO_IMAGE_TIP + '，无法重新阅卷；成绩与导出不受影响', 'warn'); return; }
-          if ((state.runStage || 'idle') !== 'idle') { toast('正在阅卷中，请等待结束或停止后再重阅', 'warn'); return; }
-          runGrading(f.id);
-        });
-        tools.appendChild(reBtn);
-      }
-      if (idx > 0) {
-        const btn = el('button', 'link-btn sheet-link', f.continuation ? '独立成卷' : '并入上一张');
-        btn.title = f.continuation
-          ? '把这张图片作为一份新的答题卡单独阅卷'
-          : '把这张图片当作上一张答题卡的下一页（跨页的同一道题会按一道题处理）';
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          f.continuation = !f.continuation;
-          f.result = null;
-          f.status = 'pending';
-          f.logs = [];
-          renderSheetList();
-          toast(f.continuation ? '已设为上一张的续页' : '已改为独立成卷');
-        });
-        tools.appendChild(btn);
-      }
-      meta.appendChild(tools);
-    }
+    const tools = el('div', 'sheet-tools');
+    const reBtn = el('button', 'link-btn sheet-link sheet-regrade', '重新阅卷');
+    reBtn.title = '只重新识别并评分这一份答题卡，覆盖其旧成绩；其他答题卡不受影响（人工校正保留）';
+    reBtn.disabled = (state.runStage || 'idle') !== 'idle';
+    if (isLitePackage()) reBtn.title = LITE_NO_IMAGE_TIP + '，无法重新阅卷；成绩与导出不受影响';
+    reBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isLitePackage()) { toast(LITE_NO_IMAGE_TIP + '，无法重新阅卷；成绩与导出不受影响', 'warn'); return; }
+      if ((state.runStage || 'idle') !== 'idle') { toast('正在阅卷中，请等待结束或停止后再重阅', 'warn'); return; }
+      runGrading(g.id);
+    });
+    tools.appendChild(reBtn);
+    meta.appendChild(tools);
 
     item.appendChild(meta);
-    item.addEventListener('click', () => setActiveFile(f.id));
-    makeRowKeyboardAccessible(item, () => setActiveFile(f.id), shownName || f.name);
+    // 点行选中该份；已在该份内（翻到第几页都算）保持当前页不跳回首页
+    const pick = () => { if (!inSheet) setActiveFile(head.id); };
+    item.addEventListener('click', pick);
+    makeRowKeyboardAccessible(item, pick, shownName || head.name);
     box.appendChild(item);
   });
   renderSourceWarnings();
@@ -10978,6 +10956,70 @@ function renderSheetList() {
 
 function activeFile() {
   return state.files.find((f) => f.id === state.activeFileId) || null;
+}
+
+/* ---------------- 预览区页条（2.2.3） ----------------
+ * 列表按份合并后，翻页与分组调整（独立/并入）都放在看图的地方：
+ * 页签复用 2.2.2 的 renderPageTabs；按钮按情境出现——
+ *   非首页 → 可「独立成卷」；整份且非第一份 → 可「并入上一份」。
+ * 拆并后该页成绩作废（与旧行内按钮语义一致），列表与预览即时重渲染。
+ */
+function renderPreviewPageBar(f) {
+  const bar = $('#previewPageBar');
+  if (!bar) return;
+  if (!f) { bar.hidden = true; return; }
+  const groups = buildAllGroups();
+  const g = groups.find((x) => x.files.indexOf(f) >= 0);
+  const n = g ? g.files.length : 1;
+  const idx = g ? g.files.indexOf(f) + 1 : 1;
+  const gi = g ? groups.indexOf(g) : -1;
+  const canMerge = gi > 0 && !!g && g.files[0] === f;
+  bar.hidden = n < 2 && !canMerge;
+  renderPageTabs($('#previewPages'), n, idx, (p) => {
+    if (g && g.files[p - 1]) setActiveFile(g.files[p - 1].id);
+  }, (state.runStage || 'idle') !== 'idle');
+  const lbl = $('#previewPageLabel');
+  if (lbl) {
+    lbl.hidden = n < 2;
+    if (n >= 2) lbl.textContent = '第 ' + idx + ' / ' + n + ' 页';
+  }
+  const sp = $('#btnSplitPage');
+  if (sp) sp.hidden = !(n > 1 && idx > 1);
+  const mg = $('#btnMergeSheet');
+  if (mg) mg.hidden = !canMerge;
+}
+
+function splitActivePageFromSheet() {
+  const f = activeFile();
+  if (!f || !f.continuation) return;
+  f.continuation = false;
+  f.result = null;
+  f.status = 'pending';
+  f.logs = [];
+  saveSettings();
+  renderSheetList();
+  renderPreview();
+  renderOcr();
+  renderStats();
+  toast('该页已独立成卷；这一页要重新阅卷才计成绩', 'ok');
+}
+
+function mergeActiveSheetIntoPrev() {
+  const f = activeFile();
+  if (!f) return;
+  const groups = buildAllGroups();
+  const g = groups.find((x) => x.files.indexOf(f) >= 0);
+  if (!g || g.files[0] !== f || groups.indexOf(g) <= 0) return;
+  f.continuation = true;
+  f.result = null;
+  f.status = 'pending';
+  f.logs = [];
+  saveSettings();
+  renderSheetList();
+  renderPreview();
+  renderOcr();
+  renderStats();
+  toast('已并入上一份答题卡；跨页的同一道题会按一道题处理，需重新阅卷', 'ok');
 }
 
 /* ------------------------- 识别题号 → 生成题目条目 ------------------------- */
@@ -11736,6 +11778,7 @@ function renderPreview() {
   const wrap = $('#previewWrap');
   wrap.innerHTML = '';
   const f = activeFile();
+  renderPreviewPageBar(f);
   if (!f) {
     // 空态不是"一块空框"：给一句状态 + 三条接下来能做的事（1.3.4 美观 A 项）
     const box = el('div', 'empty preview-empty');
@@ -16449,6 +16492,11 @@ function bindEvents() {
   if (sheetNameSearch) {
     sheetNameSearch.addEventListener('input', debounce(() => renderSheetList(), 200));
   }
+  // 预览区页条（2.2.3）：拆并按钮
+  const btnSplitPage = $('#btnSplitPage');
+  if (btnSplitPage) btnSplitPage.addEventListener('click', splitActivePageFromSheet);
+  const btnMergeSheet = $('#btnMergeSheet');
+  if (btnMergeSheet) btnMergeSheet.addEventListener('click', mergeActiveSheetIntoPrev);
 
   $('#btnExportExcel').addEventListener('click', exportExcel);
   $('#btnExportScoreDetail').addEventListener('click', () => {

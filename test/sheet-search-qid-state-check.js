@@ -96,7 +96,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     };
   })()`);
 
-  console.log('准备：三份答卷，其中张三为跨页两份');
+  console.log('准备：两份答卷，其中张三为跨页两份（2.2.3 起列表行＝份）');
   await cdp.eval(`(function(){
     document.querySelector('.module-tab[data-module="grading"]').click();
     document.querySelector('#gradingTabs .tab[data-tab="cards"]').click();
@@ -118,14 +118,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   })()`);
 
   let s = await snap();
-  check('初始显示三张图片', s.names.length === 3, JSON.stringify(s.names));
+  check('初始显示两份（张三的两页合成一行）', s.names.length === 2, JSON.stringify(s.names));
   check('当前选中态在 B', s.activeFileId === 'B' && s.activeName === '高三 1班 李四', JSON.stringify(s));
 
-  console.log('\n姓名筛选：按份保留跨页全部页');
+  console.log('\n姓名筛选：按份命中');
   await setSearch('张三');
   s = await snap();
-  check('只显示张三两份', s.names.length === 2 && s.names.every((x) => x.indexOf('张三') >= 0), JSON.stringify(s.names));
-  check('提示显示匹配 2 张', s.hint.indexOf('匹配 2 张') >= 0, s.hint);
+  check('只显示张三一份', s.names.length === 1 && s.names[0].indexOf('张三') >= 0, JSON.stringify(s.names));
+  check('提示显示匹配 1 份', s.hint.indexOf('匹配 1 份') >= 0, s.hint);
   check('搜索不改写选中态', s.activeFileId === 'B' && s.scoreStudentId === 'A', JSON.stringify(s));
 
   console.log('\n原文件名筛选与班级筛选');
@@ -134,7 +134,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('原文件名命中李四', s.names.length === 1 && s.names[0].indexOf('李四') >= 0, JSON.stringify(s.names));
   await setSearch('1班');
   s = await snap();
-  check('班级命中三份', s.names.length === 3, JSON.stringify(s.names));
+  check('班级命中两份', s.names.length === 2, JSON.stringify(s.names));
 
   console.log('\n无结果与清空');
   await setSearch('不存在的人');
@@ -142,7 +142,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('无结果提示可见', s.names.length === 0 && s.empty.indexOf('没有匹配的答题卡') >= 0, s.empty);
   await setSearch('');
   s = await snap();
-  check('清空后恢复三份', s.names.length === 3, JSON.stringify(s.names));
+  check('清空后恢复两份', s.names.length === 2, JSON.stringify(s.names));
   check('清空后选中态保持', s.activeFileId === 'B' && s.activeName === '高三 1班 李四', JSON.stringify(s));
 
   console.log('\n识别题号按钮状态：导入后醒目，识别完成降级');

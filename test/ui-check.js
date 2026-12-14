@@ -140,14 +140,17 @@ class Cdp {
   })()`);
   await new Promise((r) => setTimeout(r, 600));
 
-  /* ---------- 1b) 把第 3 张设为「并入上一张」（跨页续页） ---------- */
+  /* ---------- 1b) 把第 3 份「并入上一份」（跨页续页；2.2.3 起按钮在预览页条） ---------- */
   const grouped = await cdp.eval(`(function(){
-    const btns = Array.from(document.querySelectorAll('.sheet-link'));
-    if (btns.length < 2) return 'no-link-buttons:' + btns.length;
-    btns[1].click(); // 第 3 张图片
+    const items = Array.from(document.querySelectorAll('#sheetList .sheet-item'));
+    if (items.length < 3) return 'few-sheet-rows:' + items.length;
+    items[2].click();                    // 选中第三份 → 预览页条出现「并入上一份」
+    const mg = document.getElementById('btnMergeSheet');
+    if (!mg || mg.hidden) return 'no-merge-btn';
+    mg.click();
     const groups = buildGroups();
     return JSON.stringify({
-      links: btns.length,
+      rows: items.length,
       continuation: state.files.map(f => !!f.continuation),
       groups: groups.map(g => ({ name: g.name, pages: g.pages.length }))
     });
@@ -534,8 +537,12 @@ class Cdp {
   })()`);
   console.log('主题切换:', themeTest);
   const accentTest = await cdp.eval(`(function(){
-    const swatches = Array.from(document.querySelectorAll('#accentSwatches .accent-swatch'));
+    // 2.2.1 起色板末尾多一枚「跟随壁纸」药丸，预设计数要排除它
+    const swatches = Array.from(document.querySelectorAll('#accentSwatches .accent-swatch:not(.accent-auto)'));
     if (swatches.length !== ACCENT_PRESETS.length || swatches.length < 8) return { count: swatches.length, ok:false };
+    const auto = document.querySelector('#accentSwatches .accent-auto');
+    if (!auto) return { count: swatches.length, ok:false, why:'no-auto-pill' };
+    const autoDisabledNoWall = !!auto.disabled;   // 无壁纸时必须置灰
     const blue = document.querySelector('#accentSwatches .accent-swatch[data-accent="blue"]');
     if (!blue) return { count: swatches.length, ok:false };
     blue.click();
@@ -548,13 +555,13 @@ class Cdp {
     const savedCustom = JSON.parse(localStorage.getItem('answer-sheet-grader.settings.v1') || '{}').accent;
     document.querySelector('#btnAccentReset').click();
     const reset = getComputedStyle(document.body).getPropertyValue('--primary').trim();
-    return { count: swatches.length, picked, savedPicked, custom, savedCustom, reset, ok:true };
+    return { count: swatches.length, picked, savedPicked, custom, savedCustom, reset, autoDisabledNoWall, ok:true };
   })()`);
   console.log('主题色:', accentTest);
   if (!accentTest.ok || accentTest.picked !== '#557f9e' || accentTest.savedPicked !== 'blue'
     || accentTest.custom !== '#aa7a4d' || accentTest.savedCustom !== '#aa7a4d'
-    || accentTest.reset !== '#3f8f78') {
-    throw new Error('主题色预设、自定义取色或恢复默认未生效');
+    || accentTest.reset !== '#3f8f78' || accentTest.autoDisabledNoWall !== true) {
+    throw new Error('主题色预设、自定义取色、跟随壁纸置灰或恢复默认未生效');
   }
   await cdp.shot(path.join(OUT, '08a-theme.png'));
 
@@ -1254,7 +1261,8 @@ class Cdp {
   const xrows = parsed.rows;
   console.log('Excel 表头/数据:', JSON.stringify(xrows));
   console.log('Excel 样式:', JSON.stringify(parsed.style));
-  if (parsed.sheets.join('|') !== '按成绩排序|按文件顺序') {
+  if (parsed.sheets.join('|') !== '按成绩排序|按文件顺序|按班级排序') {
+    // 2.2.0 起登记表为三张工作表（新增按班级排序）
     throw new Error('缺少登记表排序工作表：' + JSON.stringify(parsed.sheets));
   }
   // 表头：班级|姓名|客观|主观|总分|1|2|3|4|5|16（客观5题+主观1题）

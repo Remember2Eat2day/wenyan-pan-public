@@ -639,6 +639,14 @@
                 <button class="btn btn-ghost btn-sm" id="btnResetZoom" title="预览图复位到 100%">复位</button>
               </div>
             </div>
+            <!-- 预览区页条（2.2.3）：列表行＝份后，翻页与拆并在看图处完成；单页且不可并时整条隐藏。
+                 必须放在 previewWrap 外——renderPreview 会清空 wrap 内容。 -->
+            <div class="preview-page-bar" id="previewPageBar" hidden>
+              <div class="anno-pages" id="previewPages"></div>
+              <span class="muted" id="previewPageLabel" hidden></span>
+              <button class="btn btn-ghost btn-sm" id="btnSplitPage" hidden title="把当前这一页从这份答题卡里拆出去，单独成卷；这一页需重新阅卷才计成绩">独立成卷</button>
+              <button class="btn btn-ghost btn-sm" id="btnMergeSheet" hidden title="把这一份整体并入上一份答题卡；跨页的同一道题会按一道题处理，需重新阅卷">并入上一份</button>
+            </div>
             <div class="preview-wrap" id="previewWrap">
               <div class="empty preview-empty"><b>还没有选中的答题卡</b><ol><li>在左边「答题卡列表」点一份卡，这里就显示原图与逐题识别结果</li><li>列表是空的？先去「答卷导入」上传图片或 PDF</li><li>圈好答题区之后，点上方「开始阅卷」</li></ol></div>
             </div>

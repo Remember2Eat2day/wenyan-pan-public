@@ -167,7 +167,7 @@ class Cdp {
   const { execFileSync } = require('child_process');
   const parsed = JSON.parse(execFileSync('python', ['-c', pyCode, tmp], { encoding: 'utf8' }));
   console.log('评分明细表头/数据:', JSON.stringify(parsed));
-  check('评分明细保留两种排序', parsed.sheet.join('|')==='按文件顺序|按成绩排序',parsed.sheet);
+  check('评分明细保留三种排序', parsed.sheet.join('|')==='按文件顺序|按成绩排序|按班级排序',parsed.sheet);
   const r1h = parsed.rows[0], r2h = parsed.rows[1];
   check('两行表头：姓名/班级/总分/整体教师建议 + 题号与得分点子列',
     r1h.slice(0, 4).join('|') === '姓名|班级|总分|教师建议（整体）' &&

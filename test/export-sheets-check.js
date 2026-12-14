@@ -41,7 +41,7 @@ function check(n,ok,d){if(ok){pass++;console.log('  ✓ '+n);}else{fail++;consol
       fileCol2:s[1].rows.slice(1).map(function(r){return r[1];}),
       rows:s.map(function(x){return x.rows.length;})});
   })()`));
-  check('两个页签：按成绩排序/按文件顺序', grade.names.join('|')==='按成绩排序|按文件顺序', grade);
+  check('三个页签：按成绩排序/按文件顺序/按班级排序', grade.names.join('|')==='按成绩排序|按文件顺序|按班级排序', grade);
   check('成绩页签按总分降序（乙甲丙）', grade.scoreCol2.join('|')==='乙|甲|丙', grade);
   check('文件页签保持原序（甲乙丙）', grade.fileCol2.join('|')==='甲|乙|丙', grade);
   check('两页签行数一致', grade.rows[0]===grade.rows[1], grade);
@@ -55,10 +55,10 @@ function check(n,ok,d){if(ok){pass++;console.log('  ✓ '+n);}else{fail++;consol
       rows:s.map(function(x){return x.rows.length;}),
       headerRows:s.map(function(x){return x.headerRows;})});
   })()`));
-  check('两个页签：按文件顺序/按成绩排序', detail.names.join('|')==='按文件顺序|按成绩排序', detail);
+  check('三个页签：按文件顺序/按成绩排序/按班级排序', detail.names.join('|')==='按文件顺序|按成绩排序|按班级排序', detail);
   check('文件页签保持原序（甲乙丙）', detail.fileCol1.join('|')==='甲|乙|丙', detail);
   check('成绩页签按总分降序（乙甲丙）', detail.scoreCol1.join('|')==='乙|甲|丙', detail);
-  check('两行表头保留', detail.headerRows.join('|')==='2|2', detail);
+  check('三页签均保留两行表头', detail.headerRows.join('|')==='2|2|2', detail);
 
   console.log('\n通过 '+pass+' 项，失败 '+fail+' 项\n');
   process.exit(fail?1:0);
