@@ -1,6 +1,12 @@
 # 文砚判 · 区域阅卷分支
 
-以 [上游源码 b899880](https://github.com/Remember2Eat2day/wenyan-pan-public/tree/b899880420fd5f07ea56ba40e8b44294be0c67ea) 为基线。此分支只改源码，版本号沿用 1.7.13。请通过 Git 提交辨别版本。
+以 [上游源码 b899880](https://github.com/Remember2Eat2day/wenyan-pan-public/tree/b899880420fd5f07ea56ba40e8b44294be0c67ea) 为基线。区域阅卷桌面版现为 1.8.0。
+
+## 1.8.0 更新
+
+- 小型矩形机读格增加连续填涂面积校验，减少印刷框线干扰。批改完成时列出整批待核的卷数和题数，原始成绩保留和跳过锁定卷另行提示。
+- 答题区模板 JSON 可附带 `singleChoice` 等分单选题配置。包括连续大写答案 `answerKey`、每题分值 `points`、题号宽度比例 `labelRatio` 和手动框选的 `regions`。导入时由教师确认，取消只加载主观题模板。主观题区域仍需明确套用。
+- 修复 Windows 对齐引擎输出中文诊断信息时可能出现的乱码。构建前请按 `scripts/build-align-exe.py` 说明生成对齐引擎，再构建 x64 安装包。
 
 ## 老师第一次使用
 

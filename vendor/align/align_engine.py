@@ -447,13 +447,13 @@ def main():
         line = sys.stdin.readline()
         if not line.strip():
             print(json.dumps({"ok": False, "engine": ENGINE_VERSION, "error": "空请求"},
-                             ensure_ascii=False))
+                             ensure_ascii=True))
             return 0
         payload = json.loads(line)
         result = run(payload)
     except Exception as e:
         result = {"ok": False, "engine": ENGINE_VERSION, "error": str(e), "items": []}
-    sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
+    sys.stdout.write(json.dumps(result, ensure_ascii=True) + "\n")
     sys.stdout.flush()
     return 0
 

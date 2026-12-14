@@ -126,3 +126,31 @@ test('real worker thread reads only the selected grid and falls back on failure'
   assert.deepEqual(await Vision.detectOmr(cv,1,4,box,opt),expected);
   assert.equal(completed,2);
 });
+
+test('small printed grids reject thin outlines even when the sampling stride hits every line', () => {
+  const cv = sheet(176,26);
+  for (let x=0;x<176;x+=44) {
+    for (const y of [6,12,18]) cv.paint(x+8,y,28,2,70);
+    for (const dx of [10,20,30]) cv.paint(x+dx,6,2,14,70);
+  }
+  const read = () => Omr.detectFromCanvas(cv,1,4,grid,opt).detections[0];
+  assert.equal(read().answer,'');
+  cv.paint(96,5,28,17,85);
+  assert.equal(read().answer,'C');
+  cv.paint(52,5,28,17,85);
+  assert.equal(read().answer,'');
+  const multi = sheet(176,26);
+  multi.paint(96,5,28,17,85);
+  multi.paint(52,5,28,17,85);
+  assert.deepEqual(Omr.detectFromCanvas(multi,1,4,grid,{...opt,multiFlags:[true]}).detections[0].answers,['B','C']);
+});
+test('optional single choice template is bounded and ignores unrelated settings', () => {
+  const part = {...grid,page:1,questionCount:3,columns:1,optionCount:4};
+  const data = {answerKey:'DAA',regions:[part],points:1.5,labelRatio:.2,groupId:'other'};
+  const valid = Omr.singleChoiceTemplate(data);
+  assert.equal(valid.questionCount,3);
+  assert.deepEqual(valid.scores,[1.5,1.5,1.5]);
+  assert.equal(valid.groupId,undefined);
+  for(const patch of [{answerKey:'DA'},{answerKey:'DEA'},{regions:[{...part,x:0.1}]},{points:-1},{labelRatio:0.7}])
+    assert.equal(Omr.singleChoiceTemplate({...data,...patch}),null);
+});

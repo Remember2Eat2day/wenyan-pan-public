@@ -7545,6 +7545,7 @@ async function runOmr() {
   const optCount = state.omr.optionCount;
   const multiFlags = rules.map((r) => r.mode === 'partial' || r.mode === 'exact');
   let firstResult = null;
+  let processed = 0, reviewSheets = 0, reviewItems = 0, retained = 0;
 
   try {
     for (let gi = 0; gi < groups.length; gi++) {
@@ -7631,12 +7632,16 @@ async function runOmr() {
       g.files.forEach(f=>{delete f._alignedCrop});
       const previousOmr=groupOmrResult(g);
       if(failReason && previousOmr && previousOmr.status!=='error'){
+        retained++;
         g.files[0].omrFailure=failReason;
         releaseMaterializedPdfFiles(g.files);
         continue;
       }
       if(previousOmr)recordRevision(g,'更新机读成绩');
       g.files[0].omrFailure=failReason||'';
+      processed++;
+      const attention = result.results.filter(r => r.needsAttention).length;
+      if (attention) { reviewSheets++; reviewItems += attention; }
       if (!firstResult) firstResult = result;
       // 客观题结果独立存放，绝不覆盖已有的主观题（AI 阅卷）结果。
       g.files.forEach((x) => {
@@ -7662,10 +7667,13 @@ async function runOmr() {
     renderStats();
     renderOmr();
 
-    const review = firstResult ? firstResult.counts.review : 0;
-    let msg = `机读批改完成：${groups.length} 份答题卡，每份 ${n} 题，结果已写入评分结果。`;
+    let msg = `机读批改完成：已处理 ${processed} 份答题卡，每份 ${n} 题。`;
+    if (reviewItems) msg += ` ${reviewSheets} 份卷共 ${reviewItems} 题需核对，请检查原图后确认成绩。`;
+    if (retained) msg += ` ${retained} 份读取失败，已保留原成绩。`;
+    const skipped = groups.length - processed - retained;
+    if (skipped) msg += ` 已跳过 ${skipped} 份锁定答卷。`;
     if (parsed.missing.length) msg += ` 第 ${parsed.missing.join('、')} 题未填答案键，按 0 分计。`;
-    omrSetNotice(msg, parsed.missing.length ? 'warn' : 'ok');
+    omrSetNotice(msg, parsed.missing.length || reviewItems || retained ? 'warn' : 'ok');
     toast('机读批改完成', 'ok');
   } catch (e) {
     logUiError('机读批改', e);
@@ -8305,7 +8313,7 @@ function annoExportTemplate() {
 
 function annoImportTemplate(file) {
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const obj = JSON.parse(String(reader.result));
       const core = annoCore();
@@ -8316,6 +8324,22 @@ function annoImportTemplate(file) {
         thumb: obj.thumb,
         regions: obj.regions || []
       });
+      if (obj.singleChoice) {
+        const config = omrCore().singleChoiceTemplate(obj.singleChoice);
+        if (!config) throw new Error('单选题模板无效');
+        const apply = await confirmCard({
+          title:'同时导入单选题设置？',
+          lines:[config.questionCount+' 题，每题 '+config.scores[0]+' 分，'+config.regions.length+' 个填涂区。',
+            '将替换当前机读区域、标准答案和计分规则。已批成绩保持原样，重新机读前请核对预览。'],
+          okLabel:'导入机读设置', cancelLabel:'只导入答题区'
+        });
+        if (apply) {
+          Object.assign(state.omr,config,{regions:normalizeOmrRegions(config.regions),
+            rules:normalizeOmrRules([],config.questionCount,config.scores),preview:[],grid:null,locatedBoxes:null});
+          renderOmr();
+          saveSettings();
+        }
+      }
       state.templates = state.templates.filter((t) => t.id !== tpl.id);
       state.templates.push(tpl);
       state.annotate.templateId = tpl.id;

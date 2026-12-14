@@ -1,6 +1,6 @@
 {
   "name": "wenyan-pan",
-  "version": "1.7.13",
+  "version": "1.8.0",
   "private": true,
   "description": "文砚判：内置浏览器界面 + 可配置 AI 大模型接口识别 + 规则化自动比对评分 + 人工复核",
   "main": "electron/main.js",
@@ -39,6 +39,7 @@
       "server.js",
       "src/**/*",
       "public/**/*",
+      "!public/*.pdf",
       "package.json"
     ],
     "extraResources": [
