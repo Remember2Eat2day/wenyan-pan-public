@@ -13,6 +13,9 @@ const ANNO_BINDING_KEY = 'answer-sheet-grader.anno-template-binding.v1';
 // 这样任务包/设置导出不会顺带把存档和 Key 带出去。
 const CHANNEL_PROFILES_KEY = 'answer-sheet-grader.channel-profiles.v1';
 const CHANNEL_PROFILE_LIMIT = 10;
+// 桌布壁纸（2.3.0）：图片单独存一个键，写满时只坏壁纸自己，不连坐 settings.v1 的其余配置。
+const WALL_KEY = 'answer-sheet-grader.wallpaper.v1';
+const WALL_MAX_CHARS = 1100000;   // dataURL 字符上限（≈800KB 原图）
 // 配置指纹口径版本（1.3.0 起纳入接入信息，1.3.1 起纳入按题指定接入）：旧快照指纹与新版不可比，
 // 版本不符时跳过确认、静默刷新快照，免得每个历史任务首次续跑都平白弹一次。
 const FINGERPRINT_VERSION = 4;
@@ -25,9 +28,11 @@ const state = {
   module: 'grading',        // 当前主模块：grading | reference | assistant | settings
   // 每个带页签的主模块独立记住自己停留的页签（互不覆盖），switchModule 时恢复并按需渲染
   ui: { panes: { intake: 'gallery', grading: 'cards' } },
-  theme: 'auto',
-  accent: 'jade',    // 主题色：预设 key 或 #RRGGBB 自定义色
-            // light | dark | auto
+  theme: 'auto',           // light | dark | auto
+  accent: 'jade',    // 主题色：预设 key 或 #RRGGBB 自定义色，另支持 'auto'（跟随壁纸）
+  // 桌布壁纸：img=压缩后的 JPEG dataURL；dim=压暗百分比 0–60；prevAccent=进入「跟随壁纸」前
+  // 的手动色（移壁纸时回退用）；auto=最近一次从壁纸取到的主题色。全部本地存储，不进任务归档。
+  wallpaper: { img: '', dim: 28, prevAccent: '', auto: '' },
   channel: {
     channel: 'demo',
     baseUrl: 'https://api.openai.com/v1',
@@ -956,6 +961,9 @@ function loadSettings() {
   if (core0 && core0.normalizeLayout) state.omr.layout = core0.normalizeLayout(state.omr.layout, state.omr.questionCount);
   loadTemplates();
   loadAnnotations();
+  // 壁纸独立于 settings.v1 存（见 WALL_KEY），且要在 accent 恢复之后校验跟随态是否还有壁纸可跟
+  loadWallpaper();
+  applyWallpaper();
 }
 
 // 答卷以任务内持久页 ID 关联；只在能唯一对应时迁移旧文件名键。
@@ -1290,6 +1298,11 @@ function mixHex(a, b, t) {
 }
 
 function accentBase(value) {
+  // 「跟随壁纸」：有取到色就用它；没壁纸/没取到色时按调用方语义落回默认青绿。
+  if (value === 'auto') {
+    const h = String((state.wallpaper && state.wallpaper.auto) || '');
+    return /^#[0-9a-f]{6}$/i.test(h) ? h : ACCENT_PRESETS[3].hex;
+  }
   const preset = ACCENT_PRESETS.find((p) => p.key === value);
   if (preset) return preset.hex;
   if (/^#[0-9a-f]{6}$/i.test(String(value || ''))) return String(value);
@@ -1342,9 +1355,22 @@ function renderAccentSwatches() {
     b.addEventListener('click', () => setAccent(p.key));
     box.appendChild(b);
   });
+  // 第三态「跟随壁纸」：无壁纸置灰（宁缺勿错），有壁纸则用当前取到的色做色丸预览。
+  const hasWall = !!(state.wallpaper && state.wallpaper.img);
+  const autoB = el('button', 'accent-swatch accent-auto' + (state.accent === 'auto' ? ' active' : ''));
+  autoB.type = 'button';
+  autoB.dataset.accent = 'auto';
+  autoB.disabled = !hasWall;
+  autoB.title = hasWall ? '从壁纸自动取主题色，可随时点回其他色' : '请先在上方「桌布壁纸」选一张图片';
+  autoB.appendChild(el('span', 'accent-auto-label', '跟随壁纸'));
+  if (hasWall && /^#[0-9a-f]{6}$/i.test(state.wallpaper.auto || '')) {
+    autoB.style.setProperty('--swatch', state.wallpaper.auto);
+  }
+  autoB.addEventListener('click', () => { if (hasWall) setAccent('auto'); });
+  box.appendChild(autoB);
   const preset = ACCENT_PRESETS.find((p) => p.key === state.accent);
   const name = $('#accentName');
-  if (name) name.textContent = preset ? preset.label : '自定义';
+  if (name) name.textContent = state.accent === 'auto' ? '跟随壁纸' : (preset ? preset.label : '自定义');
   const input = $('#cfgAccentColor');
   if (input && /^#[0-9a-f]{6}$/i.test(String(state.accent))) input.value = state.accent;
 }
@@ -1424,9 +1450,245 @@ function applyAccent() {
 }
 
 function setAccent(value) {
-  state.accent = String(value || ACCENT_PRESETS[3].key);
+  const v = String(value || ACCENT_PRESETS[3].key);
+  if (v === 'auto' && !(state.wallpaper && state.wallpaper.img)) return; // 无壁纸不进入跟随态（置灰兜底双保险）
+  if (v === 'auto' && state.accent !== 'auto') state.wallpaper.prevAccent = state.accent;
+  state.accent = v;
+  if (v === 'auto' && !/^#[0-9a-f]{6}$/i.test(String(state.wallpaper.auto || ''))) refreshWallAccent();
   applyAccent();
   saveSettings();
+  saveWallpaper();
+}
+
+/* ========================= 桌布壁纸与跟随取色（2.3.0） =========================
+ * 纯函数负责「像素 → 主题色」，Image/canvas/DOM 的胶水单独分出来，
+ * 便于在无头沙箱里直接断言（test/wallpaper.test.js）。
+ * 取色原则（宁不动不乱改）：
+ *   1) 无彩 / 近黑 / 近白像素不可信，先过滤；
+ *   2) 有效像素占比 <8%（纯黑白图）→ 返回 null，保持原色并提示；
+ *   3) 色相 12 桶 × 明度 3 桶聚类，得分 = 桶像素数 ×(1+平均饱和)，取最高桶；
+ *      色相用向量均值（cos/sin）避免 360° 回绕把红端平均成绿端；
+ *   4) 不拿壁纸原色当主色：饱和度钳进预设七色区间（0.16–0.34）、明度归一到
+ *      0.46 档——整站像壁纸的「同族」，而不是把壁纸原色糊在按钮上。
+ */
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn;
+  const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  let h = 0;
+  if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (mx === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+  return [h, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  if (!s) { const v = Math.round(l * 255); return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const f = (t) => {
+    t = (t % 1 + 1) % 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)];
+}
+
+/** 纯函数：RGBA 像素数组 → 主题色 hex；可信像素不足返回 null。 */
+function wallAccentFromPixels(data, w, h) {
+  const total = Math.max(0, (w | 0) * (h | 0));
+  if (!data || !total) return null;
+  const acc = {};
+  let valid = 0;
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+    const c = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+    if (c[1] < 0.12 || c[2] < 0.15 || c[2] > 0.92) continue;
+    valid++;
+    const hb = Math.min(11, Math.floor(c[0] * 12));
+    const lb = c[2] < 0.4 ? 0 : (c[2] < 0.7 ? 1 : 2);
+    const k = hb * 3 + lb;
+    let bk = acc[k];
+    if (!bk) bk = acc[k] = { n: 0, x: 0, y: 0, s: 0 };
+    bk.n++; bk.x += Math.cos(c[0] * Math.PI * 2); bk.y += Math.sin(c[0] * Math.PI * 2); bk.s += c[1];
+  }
+  if (valid / total < 0.08) return null;
+  let best = null;
+  let bestScore = 0;
+  for (const k in acc) {
+    const bk = acc[k];
+    const score = bk.n * (1 + bk.s / bk.n);
+    if (score > bestScore) { bestScore = score; best = bk; }
+  }
+  if (!best || !best.n) return null;
+  let hue = Math.atan2(best.y / best.n, best.x / best.n) / (Math.PI * 2);
+  if (hue < 0) hue += 1;
+  const sat = Math.max(0.16, Math.min(0.34, (best.s / best.n) * 0.55));
+  const rgbv = hslToRgb(hue, sat, 0.46);
+  return rgbToHex(rgbv[0], rgbv[1], rgbv[2]);
+}
+
+function wallLoadImage(src) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('image-load'));
+    im.src = src;
+  });
+}
+
+function wallReadFile(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('file-read'));
+    r.readAsDataURL(file);
+  });
+}
+
+/** 等比缩到 ≤1920/1600 长边，JPEG 质量逐档下压，压不进上限返回 null。 */
+async function wallCompress(dataUrl) {
+  const im = await wallLoadImage(dataUrl);
+  const iw = im.naturalWidth || im.width || 1920;
+  const ih = im.naturalHeight || im.height || 1080;
+  for (const maxSide of [1920, 1600]) {
+    const scale = Math.min(1, maxSide / Math.max(iw, ih));
+    const cw = Math.max(16, Math.round(iw * scale));
+    const ch = Math.max(16, Math.round(ih * scale));
+    const cv = document.createElement('canvas');
+    cv.width = cw; cv.height = ch;
+    const cx = cv.getContext('2d');
+    cx.drawImage(im, 0, 0, cw, ch);
+    for (const q of [0.82, 0.7, 0.58]) {
+      const out = cv.toDataURL('image/jpeg', q);
+      if (typeof out === 'string' && out.length <= WALL_MAX_CHARS) return out;
+    }
+  }
+  return null;
+}
+
+/** 从壁纸 dataURL 取主题色（64×36 采样 + 纯函数聚类）。失败返回 null。 */
+function extractWallAccent(dataUrl) {
+  if (!dataUrl) return Promise.resolve(null);
+  return wallLoadImage(dataUrl).then((im) => new Promise((res) => {
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = 64; cv.height = 36;
+      const cx = cv.getContext('2d');
+      cx.drawImage(im, 0, 0, 64, 36);
+      res(wallAccentFromPixels(cx.getImageData(0, 0, 64, 36).data, 64, 36));
+    } catch (e) { res(null); }
+  })).catch(() => null);
+}
+
+/** 重取壁纸主色并落盘；返回是否取到。 */
+async function refreshWallAccent() {
+  if (!state.wallpaper.img) { state.wallpaper.auto = ''; saveWallpaper(); return false; }
+  state.wallpaper.auto = (await extractWallAccent(state.wallpaper.img)) || '';
+  saveWallpaper();
+  return !!state.wallpaper.auto;
+}
+
+function applyWallpaper() {
+  const wp = state.wallpaper;
+  const has = !!(wp && wp.img);
+  document.body.classList.toggle('has-wall', has);
+  const layer = $('#wallpaper');
+  if (layer) {
+    layer.hidden = !has;
+    if (has) layer.style.backgroundImage = 'url("' + wp.img + '")';
+  }
+  const dim = $('#wallDim');
+  if (dim) dim.hidden = !has;
+  document.body.style.setProperty('--wall-dim', String(Math.max(0, Math.min(0.6, (Number(wp && wp.dim) || (wp && wp.dim === 0 ? 0 : 28)) / 100))));
+  const st = $('#wallState');
+  if (st) st.textContent = has ? '已设置 · ' + wp.dim + '% 压暗' : '未设置';
+  const rm = $('#btnWallpaperRemove');
+  if (rm) rm.hidden = !has;
+  const rg = $('#cfgWallDim');
+  if (rg && Number(rg.value) !== Number(wp.dim)) rg.value = String(wp.dim);
+  const lbl = $('#wallDimVal');
+  if (lbl) lbl.textContent = wp.dim + '%';
+}
+
+function saveWallpaper() {
+  try {
+    localStorage.setItem(WALL_KEY, JSON.stringify({
+      img: state.wallpaper.img, dim: state.wallpaper.dim,
+      prevAccent: state.wallpaper.prevAccent, auto: state.wallpaper.auto
+    }));
+  } catch (e) { /* 写满只影响壁纸自身，下次进页面回到上一次保存的状态 */ }
+}
+
+function loadWallpaper() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(WALL_KEY) || 'null'); } catch (e) { raw = null; }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const img = String(raw.img || '');
+    state.wallpaper.img = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) && img.length <= WALL_MAX_CHARS ? img : '';
+    state.wallpaper.dim = Math.max(0, Math.min(60, Math.round(raw.dim === 0 ? 0 : (Number(raw.dim) || 28))));
+    state.wallpaper.prevAccent = String(raw.prevAccent || '').slice(0, 24);
+    state.wallpaper.auto = /^#[0-9a-f]{6}$/i.test(String(raw.auto || '')) ? String(raw.auto) : '';
+  }
+  // 上次停在「跟随壁纸」但壁纸已不在：回退到进入前的人工色，不留无主的跟随态
+  if (state.accent === 'auto' && !state.wallpaper.img) {
+    state.accent = ACCENT_PRESETS.some((p) => p.key === state.wallpaper.prevAccent)
+      ? state.wallpaper.prevAccent
+      : (/^#[0-9a-f]{6}$/i.test(state.wallpaper.prevAccent) ? state.wallpaper.prevAccent : 'jade');
+  }
+}
+
+async function setWallpaperFromFile(file) {
+  if (!file) return;
+  let url = '';
+  try { url = await wallReadFile(file); } catch (e) { toast('这张图读不出来，请换一张试试', 'err'); return; }
+  let small = null;
+  try { small = await wallCompress(url); } catch (e) { small = null; }
+  if (!small) { toast('这张图压不进可保存的大小，换一张小图或结构简单的图试试', 'err', 8000); return; }
+  state.wallpaper.img = small;
+  const got = await refreshWallAccent();
+  applyWallpaper();
+  if (state.accent === 'auto') {
+    if (!got) {
+      state.accent = /^#[0-9a-f]{6}$/i.test(String(state.wallpaper.prevAccent)) ? state.wallpaper.prevAccent
+        : (ACCENT_PRESETS.some((p) => p.key === state.wallpaper.prevAccent) ? state.wallpaper.prevAccent : 'jade');
+      toast('新壁纸上没找到合适的主题色，已保持原主题色', 'warn', 7000);
+    } else {
+      toast('壁纸与主题色已更新', 'ok');
+    }
+  } else {
+    toast('壁纸已设置', 'ok');
+  }
+  applyAccent();
+  saveSettings();
+}
+
+function removeWallpaper() {
+  const had = !!(state.wallpaper && state.wallpaper.img);
+  state.wallpaper.img = '';
+  state.wallpaper.auto = '';
+  let restored = '';
+  if (state.accent === 'auto') {
+    restored = state.wallpaper.prevAccent;
+    if (!ACCENT_PRESETS.some((p) => p.key === restored) && !/^#[0-9a-f]{6}$/i.test(String(restored))) restored = 'jade';
+    state.accent = restored;
+    state.wallpaper.prevAccent = '';
+  }
+  applyWallpaper();
+  applyAccent();
+  saveWallpaper();
+  saveSettings();
+  if (!had) return;
+  if (restored) {
+    const p = ACCENT_PRESETS.find((x) => x.key === restored);
+    toast('已移除壁纸，主题色回到' + (p ? p.label : '之前的自定义色'), 'ok');
+  } else toast('已移除壁纸', 'ok');
 }
 
 function systemPrefersDark() {
@@ -15052,6 +15314,24 @@ function bindEvents() {
   });
   $('#cfgAccentColor').addEventListener('input', (e) => setAccent(e.target.value));
   $('#btnAccentReset').addEventListener('click', () => setAccent('jade'));
+  const wallPick = $('#btnWallpaperPick');
+  if (wallPick) wallPick.addEventListener('click', () => { const f = $('#wallFile'); if (f) f.click(); });
+  const wallFile = $('#wallFile');
+  if (wallFile) wallFile.addEventListener('change', (e) => {
+    const f = (e.target.files || [])[0];
+    e.target.value = '';
+    setWallpaperFromFile(f);
+  });
+  const wallRemove = $('#btnWallpaperRemove');
+  if (wallRemove) wallRemove.addEventListener('click', removeWallpaper);
+  const wallDim = $('#cfgWallDim');
+  if (wallDim) {
+    wallDim.addEventListener('input', () => {
+      state.wallpaper.dim = Math.max(0, Math.min(60, Math.round(Number(wallDim.value) || 0)));
+      applyWallpaper();
+    });
+    wallDim.addEventListener('change', () => saveWallpaper());
+  }
   bindZoomControls();
   $('#btnQuickEnter').addEventListener('click', () => enterQuickFromEntry());
   const tsbCancel = $('#tsbCancel');

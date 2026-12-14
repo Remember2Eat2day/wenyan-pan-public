@@ -3796,5 +3796,47 @@ t('新增样式只用设计令牌', () => {
     '没认到要比判错再重一档，两者靠深浅区分');
 });
 
+/* ---------------- 桌布壁纸与跟随主题色（2.3.0） ---------------- */
+console.log('\n[桌布壁纸与跟随取色]');
+t('壁纸 DOM 层与设置控件齐备，默认全隐', () => {
+  ['#wallpaper', '#wallDim', '#wallBlock', '#btnWallpaperPick', '#btnWallpaperRemove',
+    '#wallFile', '#cfgWallDim', '#wallDimVal', '#wallState'].forEach((id) => {
+    assert.ok(html.includes('id="' + id.slice(1) + '"'), 'index.html 缺少 ' + id);
+  });
+  assert.ok(html.includes('<div id="wallpaper" hidden aria-hidden="true">')
+    && html.includes('<div id="wallDim" hidden aria-hidden="true">'),
+    '壁纸层默认必须 hidden 且装饰性隐藏，未设壁纸时零绘制开销');
+});
+t('壁纸图独立存储有上限，不进任务归档', () => {
+  assert.ok(js.includes("const WALL_KEY = 'answer-sheet-grader.wallpaper.v1'"), '壁纸要有独立存储键');
+  assert.ok(js.includes('WALL_MAX_CHARS'), '壁纸图要有体积上限，写满只坏壁纸不连坐设置');
+  const ss = js.slice(js.indexOf('function saveSettings'), js.indexOf('function scheduleArchiveSave'));
+  assert.ok(ss.indexOf('wallpaper') < 0, 'settings.v1 载荷不得夹带壁纸图');
+  const ta = fs.readFileSync(path.join(ROOT, 'public', 'task-archive.js'), 'utf8');
+  assert.ok(ta.indexOf('wallpaper') < 0, '任务快照构造不得引用壁纸');
+});
+t('主题色选择器有「跟随壁纸」第三态且受双重守卫', () => {
+  assert.ok(js.includes("autoB.dataset.accent = 'auto'"), '色板要渲染跟随态药丸');
+  assert.ok(js.includes('autoB.disabled = !hasWall'), '无壁纸时跟随态置灰');
+  assert.ok(js.includes("if (v === 'auto' && !(state.wallpaper && state.wallpaper.img)) return;"),
+    'setAccent 还要二次守卫，防旁路进入无主跟随态');
+  assert.ok(js.includes("if (state.accent === 'auto' && !state.wallpaper.img)"),
+    '装载时发现跟随态没有壁纸要回退到进入前的人工色');
+});
+t('取色走「宁不动不乱改」护栏并映射进设计语言', () => {
+  assert.ok(js.includes('valid / total < 0.08'), '有效像素不足 8% 不改色（纯黑白图护栏）');
+  assert.ok(/Math\.max\(0\.16, Math\.min\(0\.34/.test(js), '饱和度必须钳进预设七色区间');
+  assert.ok(js.includes('Math.cos(c[0] * Math.PI * 2)') && js.includes('Math.atan2'),
+    '色相要用向量均值，防红端 360° 回绕被平均成绿');
+});
+t('打印与分析卡导出隐去壁纸，层级在色场之下', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(css.includes('@media print { #wallpaper, #wallDim { display: none !important; }'),
+    '打印不得带壁纸');
+  assert.ok(css.includes('body.printing-cards #wallpaper'), '考试分析卡打印同样隐去');
+  assert.ok(css.includes('#wallpaper { z-index: -3;') && css.includes('#wallDim { z-index: -2;'),
+    '叠层顺序固定：body 底色→壁纸→压暗纱→色场→内容');
+});
+
 console.log('\n通过 ' + passed + ' 项，失败 ' + failed + ' 项\n');
 process.exit(failed ? 1 : 0);

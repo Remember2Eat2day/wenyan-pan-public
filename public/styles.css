@@ -1422,6 +1422,43 @@ tbody tr:last-child td { border-bottom: none; }
   border-radius: var(--radius-sm); background: var(--panel); cursor: pointer;
 }
 
+/* 桌布壁纸（2.3.0）：壁纸层 -3、压暗纱 -2，垫在色场 body::before（-1）之下、body 底色之上；
+   纯装饰（pointer-events:none + aria-hidden），未设壁纸时元素 hidden，绘制开销为零。 */
+.wall-block {
+  margin-top: 14px; padding: 12px 13px; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--panel-2);
+}
+.wall-dim-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: var(--fs-caption); color: var(--text-2); }
+.wall-dim-row span { flex: 0 0 auto; }
+.wall-dim-row input[type=range] { flex: 1 1 auto; }
+.wall-dim-row b { min-width: 40px; text-align: right; font-weight: var(--fw-semibold); }
+#wallpaper, #wallDim { position: fixed; inset: 0; pointer-events: none; }
+#wallpaper { z-index: -3; background-size: cover; background-position: center; background-repeat: no-repeat; }
+#wallDim { z-index: -2; background: rgba(246, 250, 248, var(--wall-dim, .28)); }
+body.dark #wallDim { background: rgba(9, 13, 11, var(--wall-dim, .28)); }
+/* 有壁纸时色场从「主角」降为「融合层」：仍跟随主题色（跟随壁纸时二者同源），但透出图面。
+   夜间色场本来就 content:none，不受影响。 */
+body.has-wall::before { opacity: .32; }
+
+/* 主题色第三态「跟随壁纸」：文字药丸与圆形色丸同高；::before 圆点做取色结果预览。 */
+.accent-swatch.accent-auto {
+  width: auto; height: 30px; border-radius: 15px; padding: 0 12px 0 10px;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--panel); border: 1px solid var(--border-strong); box-shadow: none;
+  font-size: var(--fs-micro); color: var(--text-2);
+}
+.accent-swatch.accent-auto::before {
+  content: ""; width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto;
+  background: var(--swatch, var(--border-strong)); box-shadow: inset 0 0 0 1px rgba(0,0,0,.12);
+}
+.accent-swatch.accent-auto:hover:not(:disabled) { transform: translateY(-1px); }
+.accent-swatch.accent-auto.active { border-color: var(--text); color: var(--text); box-shadow: 0 0 0 3px var(--surface-card); }
+.accent-swatch.accent-auto:disabled { opacity: .5; cursor: not-allowed; }
+
+/* 打印 / 考试分析卡导出：壁纸与压暗纱整层隐去，色场恢复常态（不跟着图半透明）。 */
+@media print { #wallpaper, #wallDim { display: none !important; } body.has-wall::before { opacity: 1; } }
+body.printing-cards #wallpaper, body.printing-cards #wallDim { display: none !important; }
+
 /* 界面缩放控件（任务 A）：复用 accent-block 的浅底卡片与 seg 分段样式，上限 100%。 */
 .zoom-block {
   margin-top: 14px; padding: 12px 13px; border: 1px solid var(--border);

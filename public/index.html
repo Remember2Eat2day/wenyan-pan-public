@@ -11,6 +11,10 @@
 <link rel="shortcut icon" href="/favicon.ico" />
 </head>
 <body>
+<!-- 桌布壁纸（2.3.0）：壁纸与压暗层垫在色场(body::before)之下、body 底色之上；
+     打印与考试分析卡导出时整层隐去。默认 hidden，未设壁纸时零开销。 -->
+<div id="wallpaper" hidden aria-hidden="true"></div>
+<div id="wallDim" hidden aria-hidden="true"></div>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
   <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.9a6.1 6.1 0 0 1 0 12.2z" fill="currentColor"/></symbol>
   <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.4v9.2M3.4 8h9.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
@@ -1020,6 +1024,22 @@
             <button class="seg-btn" data-theme="auto">跟随系统</button>
           </div>
           <p class="sr-only" id="themeHint" aria-live="polite">当前：白天模式。</p>
+          <div class="wall-block" id="wallBlock">
+            <div class="accent-head">
+              <span class="label-with-tip">桌布壁纸 <span class="info-tip" tabindex="0" role="note" data-tip="选一张图片铺在整个界面底下，卡片会像毛玻璃一样透出它。只改外观，不影响任何判分与成绩；打印与导出不带壁纸。"></span></span>
+              <span class="muted" id="wallState">未设置</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" id="btnWallpaperPick" type="button">选择图片…</button>
+              <button class="btn btn-ghost btn-sm" id="btnWallpaperRemove" type="button" hidden>移除壁纸</button>
+              <input type="file" id="wallFile" accept="image/png,image/jpeg,image/webp" hidden />
+            </div>
+            <label class="field wall-dim-row">
+              <span>背景压暗</span>
+              <input type="range" id="cfgWallDim" min="0" max="60" step="2" value="28" />
+              <b id="wallDimVal">28%</b>
+            </label>
+          </div>
           <div class="accent-block">
             <div class="accent-head">
               <span>主题色</span>
