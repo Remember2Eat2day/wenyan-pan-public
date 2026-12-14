@@ -1962,7 +1962,7 @@ body.dark .anno-box { background: rgba(91, 141, 250, .18); }
 }
 .qid-crop-wrap {
   position: relative; display: inline-block; max-width: 100%; line-height: 0;
-  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  outline: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--panel-2); overflow: hidden; cursor: crosshair; touch-action: none;
 }
 .qid-crop-wrap img { display: block; max-width: 100%; max-height: calc(94vh - 104px); user-select: none; }
@@ -4097,3 +4097,16 @@ body:not(.dark) .confirm-card {
  * 一个刚好 4.5:1 的 --on-softer（与 --send-bg 同构的 softerInk），CSS 侧只把这四处文字的
  * color 从 var(--primary) 改读 var(--on-softer)。普通底面上 --on-softer 与 --primary 几乎同值，
  * 「主色=可点」的语义不变；以后新增被抬起的卡也不需要再动这里。 */
+
+.wy-desk {width:min(850px,92vw); max-height:85vh; padding:24px; color:inherit; background:var(--panel,#fff); border:1px solid #8793a24d; border-radius:16px; box-shadow:0 12px 64px #16213230; overflow:auto}
+.wy-desk::backdrop {background:#0b1c3659}
+.wy-desk header,.wy-line {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.wy-desk header {justify-content:space-between;margin-bottom:16px}
+.wy-desk :is(.btn,input,select),.calibration-body details .btn {margin:4px;max-width:100%}
+.wy-desk input[type=number]{width:9em}
+.wy-desk p,.calibration-body details p {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.wy-desk td,.wy-desk section,.calibration-body details,.wy-line {padding:10px 6px;border-bottom:1px solid #8793a240}
+.calibration-body details summary {cursor:pointer;font-weight:var(--fw-semibold)}
+.calibration-body details textarea {width:100%;padding:10px;resize:vertical}
+
+.wy-policy-fold>summary {cursor:pointer; padding:10px 0; font-weight:var(--fw-semibold)}

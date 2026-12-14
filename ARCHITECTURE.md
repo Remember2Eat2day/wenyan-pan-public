@@ -1,4 +1,6 @@
-# 文砚判 · 当前架构说明（2026-11-27，供审核）
+# 文砚判 · 原架构与版本记录
+
+> 当前分支的识别范围、模型调用和存储变更详见 [UPGRADE.md](UPGRADE.md)。以下为上游架构演进记录。
 
 > 按我们的约定：每迭代 5–8 轮输出一份架构说明，让你在不看代码的情况下也能掌握全局。
 > 本份对应 **1.0.20**：第六节为已审核并落地的双模式导入设计，第九节为阅卷助手细则链路，第十节为设置页去重与总体说明按钮化。
@@ -25,7 +27,7 @@ graph TB
     subgraph FRONT["① 前台 · 渲染进程（public/）"]
         HTML["index.html<br/>界面骨架/弹窗/按钮"]
         APP["app.js<br/>总控：全部 state 与流程编排"]
-        MOD["功能模块<br/>annotator 标注 · omr 机读 · columns 分栏<br/>qid-context 题号 · memory-store 记忆<br/>doc-extract 文档 · xlsx 导出"]
+        MOD["功能模块<br/>annotator 标注 · omr 机读 · vision 题区质量<br/>qid-context 题号 · memory-store 记忆<br/>doc-extract 文档 · xlsx 导出"]
         TA["task-archive.js<br/>任务快照构造 + 分批写入"]
     end
 
@@ -846,7 +848,7 @@ switchModule / applyPane 末尾 → resolveHintState() 重算
 ### 16.2 环节判定顺序（用户确认）
 
 1. 题号识别弹窗打开 → 弹窗内"识别全部区域 / 确认生成题目"
-2. 跨栏识别方式 ≠ 按标注区域识别 → `#cfgColumnMode`
+2. 答卷没有标注时跳到答题区标注页。
 3. 无文件 → `#dropzone`
 4. 未识别题号 / 无题目 → `#btnQidDetect`
 5. 无标注区域 → `#btnAnnoSaveTpl`

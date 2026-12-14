@@ -196,6 +196,11 @@
         if (x !== top && (!rival || x.ink > rival.ink)) rival = x;
       });
       var rivalInk = rival ? rival.ink : 0;
+      if (ranked.some(function (item) {
+        return item !== top && solidityOf(item) >= solidityMin && item.ink >= noiseInk && item.ink >= top.ink * 0.8;
+      })) {
+        return { status: 'uncertain', answer: '', confidence: 0, reason: '识别不确定（相邻强度的两处涂痕，请核对）' };
+      }
       return {
         status: 'single',
         answer: top.letter,
@@ -254,8 +259,13 @@
     for (var j = 0; j < letters.length; j++) {
       if (list[j] >= minRatio && solidityAt(j) >= solidityMin && list[j] >= best * weakRatio) picked.push(letters[j]);
     }
-    if (!picked.length) {
-      var blank = best < num(opt.blankInk, DEFAULT_DETECT_OPT.blankInk);
+    // 弱涂痕可能是漏读的另一个选项，不能把剩余集合直接当作确定答案。
+    var unresolved = list.some(function (v, i) {
+      return v >= num(opt.noiseInk, DEFAULT_DETECT_OPT.noiseInk) &&
+        solidityAt(i) >= solidityMin && picked.indexOf(letters[i]) < 0;
+    });
+    if (!picked.length || unresolved) {
+      var blank = !unresolved;
       return {
         answer: '', answers: [], confidence: 0,
         status: blank ? 'blank' : 'uncertain',
@@ -333,8 +343,31 @@
    * - solidity  成片度（最大连通黑块 / 采样点）——涂黑接近整片，印刷字母只是零散细笔画
    * 自适应模式下取该格亮度 88 分位作背景，阈值 = 背景 - 35（钳制 90~204）。
    */
+  // 小矩形选择框中，2 像素采样可能总是落在同一组印刷线条上。
+  // 统计格内能容下连续深色方块的面积。另测较浅的连续痕迹，避免漏掉第二处浅涂。
+  function solidArea(data, w, h, paper) {
+    var radius = Math.max(2, Math.round(h * 0.075));
+    var side = 2 * radius + 1;
+    var strong = 0, light = 0;
+    var run = new Uint16Array(w), weakRun = new Uint16Array(w);
+    for (var y = 0; y < h; y++) {
+      var darkWidth = 0, lightWidth = 0;
+      for (var x = 0; x < w; x++) {
+        var i = (y * w + x) * 4;
+        var diff = data[i+3] ? paper - (77*data[i]+150*data[i+1]+29*data[i+2])/256 : 0;
+        darkWidth = diff >= 75 ? darkWidth+1 : 0;
+        lightWidth = diff >= 35 ? lightWidth+1 : 0;
+        run[x] = darkWidth >= side ? run[x]+1 : 0;
+        weakRun[x] = lightWidth >= side ? weakRun[x]+1 : 0;
+        if (run[x] >= side) strong++;
+        if (weakRun[x] >= side) light++;
+      }
+    }
+    return { strong:strong/(w*h), light:light/(w*h) };
+  }
+
   function cellSample(ctx, x, y, w, h, opt) {
-    var empty = { ink: 0, solidity: 0 };
+    var empty = { ink: 0, solidity: 0, invalid: true };
     opt = opt || {};
     var sx = Math.max(0, Math.floor(x));
     var sy = Math.max(0, Math.floor(y));
@@ -362,12 +395,24 @@
     }
     if (!values.length) return empty;
 
-    var threshold;
+    var threshold, paper;
     if (adaptive) {
-      var sorted = values.slice().sort(function (a, b) { return a - b; });
+      // 中心全被灰色铅笔覆盖时，中心的亮度分位数会把涂痕误作纸色。
+      // 用整格高分位估计纸色，墨迹和连通度仍只从中心提取。
+      var histogram = new Uint32Array(256), size = 0;
+      for (var y0 = 0; y0 < sh; y0 += step) {
+        for (var x0 = 0; x0 < sw; x0 += step) {
+          var j = (y0 * sw + x0) * 4;
+          if (!data[j + 3]) continue;
+          histogram[Math.round(0.299 * data[j] + 0.587 * data[j+1] + 0.114 * data[j+2])]++;
+          size++;
+        }
+      }
+      if (size < Math.ceil(sw/step) * Math.ceil(sh/step) * 0.95) return empty;
       var quantile = clamp(num(opt.backgroundQuantile, DEFAULT_DETECT_OPT.backgroundQuantile), 0, 1);
-      var background = sorted[Math.floor((sorted.length - 1) * quantile)];
-      threshold = background - num(opt.backgroundOffset, DEFAULT_DETECT_OPT.backgroundOffset);
+      var rank = Math.floor((size - 1) * quantile);
+      for (paper = 0; paper < 255 && rank >= histogram[paper]; paper++) rank -= histogram[paper];
+      threshold = paper - num(opt.backgroundOffset, DEFAULT_DETECT_OPT.backgroundOffset);
       threshold = clamp(threshold,
         num(opt.minThreshold, DEFAULT_DETECT_OPT.minThreshold),
         num(opt.maxThreshold, DEFAULT_DETECT_OPT.maxThreshold));
@@ -376,15 +421,25 @@
     }
 
     var binary = new Uint8Array(values.length);
-    var dark = 0;
+    var dark = 0, sum = 0;
     for (var k = 0; k < values.length; k++) {
-      if (values[k] < threshold) { binary[k] = 1; dark++; }
+      if (values[k] < threshold) { binary[k] = 1; dark++; sum += values[k]; }
     }
-    if (!dark) return { ink: 0, solidity: 0 };
     var gridCols = Math.ceil((hiX - loX) / step);
+    if (!dark) {
+      // 浅痕只触发人工检查，不直接改变答案。
+      if (adaptive) {
+        for (var m=0;m<values.length;m++) binary[m] = values[m] < paper-30 ? 1 : 0;
+        if (largestBlob(binary,gridCols)/values.length >= 0.28) return {ink:0, solidity:0, pale:true};
+      }
+      return { ink: 0, solidity: 0 };
+    }
     return {
+      area: adaptive && sh >= 18 && sh <= 96 && sw >= sh*1.15 && sw <= sh*2.6
+        ? solidArea(data,sw,sh,paper) : null,
       ink: dark / values.length,
-      solidity: largestBlob(binary, gridCols) / values.length
+      solidity: largestBlob(binary, gridCols) / values.length,
+      faint: adaptive && sum / dark > 90 && paper - sum / dark < 75
     };
   }
 
@@ -524,24 +579,43 @@
       var scores = [];
       var solidities = [];
       var hasNullCell = false;
+      var weak = false, unreadable = false, areas = [];
       for (var c = 0; c < cols; c++) {
         var rc = rects[r][c];
         if (!rc) { hasNullCell = true; scores.push(0); solidities.push(0); continue; }
         // 一次采样同时拿 ink 与成片度，避免重复 getImageData。
         var sampled = cellSample(ctx, rc.x, rc.y, rc.w, rc.h, opt);
+        if (sampled.invalid || Math.min(rc.w,rc.h) < 8) unreadable = true;
+        if (sampled.pale) weak = true;
+        if (sampled.faint && sampled.ink >= opt.noiseInk && sampled.solidity >= opt.solidityMin) weak = true;
+        areas.push(sampled.area);
         scores.push(sampled.ink);
         solidities.push(sampled.solidity);
       }
-      if (hasNullCell) {
+      if (hasNullCell || unreadable || weak) {
+        var issue = hasNullCell ? '该题部分选项框定位失败' :
+          unreadable ? '选项图像缺失或尺寸过小' : '铅笔涂痕偏浅，请核对';
         out.push({
           qid: String(r + 1), answer: '', answers: [], status: 'uncertain', confidence: 0,
-          reason: '识别不确定（该题部分选项框定位失败）', scores: scores, solidities: solidities
+          reason: '识别不确定（' + issue + '）', scores: scores, solidities: solidities
         });
         continue;
       }
       var isMulti = Array.isArray(opt.multiFlags) && !!opt.multiFlags[r];
       var pickOpt = Object.assign({}, opt, { solidities: solidities });
       var picked = isMulti ? pickAnswers(scores, cols, pickOpt) : pickAnswer(scores, cols, pickOpt);
+      // 只对单选题校验。实心涂块必须唯一且有足够中心墨迹，冲突时交教师核对。
+      if (!isMulti && areas.length === cols && areas.every(Boolean)) {
+        var winner = areas.findIndex(function (a) { return a.strong >= 0.10; });
+        var unique = winner >= 0 && areas.every(function (a,i) { return i === winner || a.light < 0.025; });
+        if (unique && scores[winner] >= opt.markInk && solidities[winner] >= opt.solidityMin &&
+            (!picked.answer || picked.answer === DEFAULT_OPTIONS[winner])) {
+          picked = { answer: DEFAULT_OPTIONS[winner], status:'single', confidence: Math.min(1,areas[winner].strong*4),
+            reason:'检测到唯一连续填涂块' };
+        } else if (picked.answer && (!unique || picked.answer !== DEFAULT_OPTIONS[winner])) {
+          picked = {answer:'',status:'uncertain',confidence:0,reason:'识别不确定（填涂面积不足或存在其他涂痕）'};
+        }
+      }
       out.push({
         qid: String(r + 1),
         answer: picked.answer,
@@ -590,9 +664,8 @@
       var scoreNote = '';
 
       var uncertain = d.status === 'uncertain' || /识别不确定/.test(String(d.reason || ''));
-      // needsAttention：只有"答案键未填写(无法解析) / 未检测到填涂(空白·漏识别)"才驱动列表"有提示"徽标；
-      // 识别不确定、多选超限等仍写进 reasons 展示，但不亮徽标（与主观题口径一致）。
-      var needsAttention = !stdSet || (!ansSet && !uncertain);
+      // 未可靠读出的填涂统一提示教师核对，保留原计分口径。
+      var needsAttention = !stdSet || !ansSet || uncertain;
       if (!stdSet) reasons.push('答案键未填写，按 0 分计');
       if (!ansSet) {
         // 识别不确定：不猜答案，按 0 分计并附提示（复核机制已移除）。
@@ -688,7 +761,33 @@
     };
   }
 
+  // 可选的等分单选题配置。只提取坐标、答案和分值，不接受导入任务状态或接口设置。
+  function singleChoiceTemplate(data) {
+    if (!data || !Array.isArray(data.regions) || data.regions.length > 100 ||
+        typeof data.answerKey !== 'string' || !/^[A-H]{1,100}$/.test(data.answerKey) ||
+        !Number.isFinite(data.points) || data.points <= 0 || data.points > 1000 ||
+        !Number.isFinite(data.labelRatio) || data.labelRatio < 0 || data.labelRatio > 0.45) return null;
+    var n = data.answerKey.length, used = 0, regions = [], maxOptions = 2;
+    for (var r of data.regions) {
+      if (!r || ![r.page,r.questionCount,r.columns,r.optionCount].every(Number.isInteger) ||
+          r.page < 1 || r.page > 150 || r.questionCount < 1 || r.questionCount > n ||
+          r.columns < 1 || r.columns > Math.min(r.questionCount,20) ||
+          r.optionCount < 2 || r.optionCount > 8 || ![r.x,r.y,r.w,r.h].every(Number.isFinite) ||
+          r.x < 0 || r.y < 0 || r.w <= .001 || r.h <= .001 || r.x+r.w > 1 || r.y+r.h > 1) return null;
+      var letters = optionLetters(r.optionCount);
+      for (var i = 0; i < r.questionCount; i++) if (!letters.includes(data.answerKey[used++])) return null;
+      maxOptions = Math.max(maxOptions,r.optionCount);
+      regions.push({page:r.page,questionCount:r.questionCount,columns:r.columns,
+        optionCount:r.optionCount,x:r.x,y:r.y,w:r.w,h:r.h});
+    }
+    if (used !== n) return null;
+    return { questionCount:n,optionCount:maxOptions,scores:Array(n).fill(data.points),
+      regions:regions,answerKey:data.answerKey,layoutPreset:'custom',
+      layout:normalizeLayout({columns:1,labelRatio:data.labelRatio},n) };
+  }
+
   return {
+    singleChoiceTemplate: singleChoiceTemplate,
     DEFAULT_OPTIONS: DEFAULT_OPTIONS,
     LAYOUT_PRESETS: LAYOUT_PRESETS,
     DEFAULT_DETECT_OPT: DEFAULT_DETECT_OPT,

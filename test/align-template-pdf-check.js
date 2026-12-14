@@ -39,7 +39,7 @@ function check(n,ok,d){if(ok){pass++;console.log('  ✓ '+n);}else{fail++;consol
   console.log('\n[PDF 上传链路]');
   const tplPath = path.join(TPL_DIR, 'standard-template.jpg');
   if (tplPath && fs.existsSync(tplPath)) fs.unlinkSync(tplPath); // 先清空，避免初始就就绪误判
-  const b64=fs.readFileSync(PDF_PATH).toString('base64');
+  const b64=(await c.send('Page.printToPDF',{printBackground:true})).data;
   const setup=await c.eval(`(function(){
     var b64=${JSON.stringify(b64)};
     var bin=atob(b64), arr=new Uint8Array(bin.length);

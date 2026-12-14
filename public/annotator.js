@@ -434,6 +434,7 @@
           part: i + 1,
           partCount: arr.length,
           page: num(c.region.page, 1),
+          ...(c.warnings?.length ? {warnings:c.warnings} : {}),
           dataUrl: c.dataUrl
         });
       });

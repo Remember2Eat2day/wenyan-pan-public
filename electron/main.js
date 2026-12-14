@@ -20,12 +20,36 @@ const crypto = require('crypto');
 const server = require('../server.js');
 // 任务归档服务：通过 preload 向渲染页暴露受控文件接口
 const archive = require('./archive.js');
-archive.register();
+archive.register(trustedApp);
 
 const isDev = !app.isPackaged;
 let mainWindow = null;
 let serverHandle = null;
 let serverStarting = null;
+
+function trustedApp(event) {
+  return !!(mainWindow && serverHandle && event.sender === mainWindow.webContents &&
+    event.senderFrame === mainWindow.webContents.mainFrame &&
+    new URL(event.senderFrame.url).origin === new URL(serverHandle.url).origin);
+}
+
+ipcMain.on('wenyan-vault', (event, action, value) => {
+  let result = null;
+  try {
+    const { safeStorage } = require('electron');
+    if (trustedApp(event) && typeof value === 'string' && value.length <= 32768 &&
+        safeStorage.isEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend?.() !== 'basic_text')) {
+      const prefix = 'wenyan-credentials-v1:';
+      if (action === 'seal') result = safeStorage.encryptString(prefix + value).toString('base64');
+      if (action === 'open') {
+        const plain = safeStorage.decryptString(Buffer.from(value, 'base64'));
+        if (plain.startsWith(prefix)) result = plain.slice(prefix.length);
+      }
+    }
+  } catch (_) { /* 系统密钥环不可用，禁止明文回退和打印密钥。 */ }
+  event.returnValue = result;
+});
 
 /** 桌面版基准端口。固定端口保证浏览器 origin 稳定，从而持久化 localStorage 数据。 */
 const BASE_PORT = 5198;

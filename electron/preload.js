@@ -57,11 +57,18 @@ contextBridge.exposeInMainWorld('WenyanArchive', {
   loadTask: (taskId) => call('wenyan-archive:load-task', taskId),
   cleanOriginals: (taskId) => call('wenyan-archive:clean-originals', taskId),
   renameTaskGroup: (from, to) => call('wenyan-archive:rename-task-group', { from, to }),
-  deleteTaskGroup: (name) => call('wenyan-archive:delete-task-group', { name }),
+  deleteTaskGroup: (name) => call('wenyan-archive:delete-task-group', { name, recoverable: true }),
+  recovery: (input) => call('wenyan-archive:recovery', input),
   moveTask: (taskId, to) => call('wenyan-archive:move-task', { taskId, to }),
   openFolder: (taskId) => call('wenyan-archive:open-folder', taskId),
   estimatePackage: (input) => call('wenyan-archive:estimate-package', input),
   exportPackage: (input) => call('wenyan-archive:export-package', input),
   inspectPackage: () => call('wenyan-archive:inspect-package'),
   importPackage: (input) => call('wenyan-archive:import-package', input)
+});
+
+// 仅在载入、变更凭据时同步调用，避免设置保存与异步密文回写乱序。
+contextBridge.exposeInMainWorld('WenyanVault', {
+  seal: value => ipcRenderer.sendSync('wenyan-vault', 'seal', value),
+  open: value => ipcRenderer.sendSync('wenyan-vault', 'open', value)
 });

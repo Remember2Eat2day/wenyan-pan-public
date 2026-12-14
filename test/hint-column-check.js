@@ -38,13 +38,13 @@ function check(n,ok,d){if(ok){pass++;console.log('  ✓ '+n);}else{fail++;consol
   check('applied 短名=试卷批改', hint.ap==='下一步 → 试卷批改', hint.ap);
   check('graded 短名=评分结果', hint.gr==='下一步 → 评分结果', hint.gr);
 
-  console.log('\n[跨栏识别默认值]');
+  console.log('\n[仅教师标注识别]');
   const col=JSON.parse(await c.eval(`(function(){
     var sel=document.getElementById('cfgColumnMode');
-    return JSON.stringify({state:state.columnMode,select:sel.value,options:Array.from(sel.options).map(function(o){return o.value;})});
+    return JSON.stringify({state:state.columnMode,removed:!sel && typeof ensureColumnImages==='undefined' && !document.querySelector('script[src*=columns]')});
   })()`));
   check('state 默认 region', col.state==='region', col);
-  check('下拉默认选中「按标注区域识别」', col.select==='region'&&col.options.indexOf('region')>=0, col);
+  check('已移除自动模式选择和分栏脚本', col.removed, col);
 
   console.log('\n通过 '+pass+' 项，失败 '+fail+' 项\n');
   process.exit(fail?1:0);

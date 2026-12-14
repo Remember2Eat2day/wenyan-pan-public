@@ -55,6 +55,17 @@ function parseNumber(input) {
   return Number.isFinite(n) ? n : null;
 }
 
+// 模型分值和普通数值题分开解析，避免把满分、题号当作实得分。
+function earnedScore(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== 'string') return null;
+  const text = toHalfWidth(raw).trim();
+  const values = [...text.matchAll(/(?:实得|得分|最终得分|实际得分|得|给分|给)\s*[:=为]?\s*([-+]?\d*\.?\d+)/g)];
+  if (values.length === 1) return parseNumber(values[0][1]);
+  if (/^(?:分数[:=]?\s*)?[-+]?\d*\.?\d+\s*(?:\/\s*\d+(?:\.\d+)?)?\s*分?[。.]?$/.test(text)) return parseNumber(text);
+  return null;
+}
+
 /** 把标准答案/学生答案拆成多空。 */
 function splitBlanks(input, sep = '|', splitOnSemicolon = true) {
   if (input === null || input === undefined) return [];
@@ -314,7 +325,7 @@ function gradeQuestion(question, studentAnswer) {
       }
       // 模型常回「3.5分」「得 3 分」「３.５」这类带单位或全角的文本：Number() 直接变 NaN，
       // 于是这份卷被静默记 0 分，界面上看不出任何异常（v1.7.7 审计 A2）。
-      let score = parseNumber(ai.score);
+      let score = earnedScore(ai.score);
       if (score === null) {
         const shown = String(ai.score).replace(/\s+/g, ' ').trim().slice(0, 24) || '（空）';
         return {
@@ -399,21 +410,36 @@ function gradeSheet(questions, items, rubric = {}) {
 
     // 原「复核原因」全部降级为提示：只说明情况，不改变分数与状态
     const infoNotes = [];
-    // needsAttention：仅"漏识别 / 空白 / 无法解析"三类算作需人工留意，驱动列表"有提示"徽标；
-    // 低把握、AI 不确定、模型例行评语等仍写进 infoNotes 展示，但不再让徽标亮起来（避免人人有提示）。
+    // 识别、评分和证据的异常均进入教师复核列表。
     let needsAttention = false;
     // 图形作答档位：'figure' 纯图形（文字为空是设计如此）/ 'mixed' 图文混合（文字照判、图也照判）
     const vmode = visualModeOf(q);
     // 图形作答题的 answer 只是「已作图 / 空白」的登记，不能按「作答为空」塌成 blank 态
     const blankAnswer = it && !String(answer).trim() && !vmode;
-    if (!it) { infoNotes.push('模型未返回该题结果，按 0 分计，请留意核对'); needsAttention = true; }
+    if (!it || it.missing || (it.failed && blankAnswer)) { infoNotes.push('模型未返回该题结果，按 0 分计，请留意核对'); needsAttention = true; }
     else if (blankAnswer) { infoNotes.push('作答为空，按 0 分计'); needsAttention = true; }
     // 同样是 0 分，三种来路对老师意义完全不同：没识别到、没作答、识别到了但模型给的分值读不出。
     // 界面上靠 infoNotes 能分，导出层以前塌成一个 0 / 一个 ×，所以把状态显式带出来（v1.7.7 审计 A5）。
-    const zeroReason = !it ? 'missing'
+    const zeroReason = !it || it.missing || (it.failed && blankAnswer) ? 'missing'
       : blankAnswer ? 'blank'
       : (graded.detail && graded.detail.unparsedScore ? 'unparsed' : '');
     if (zeroReason === 'unparsed') needsAttention = true;
+    const issues = [it?.reviewIssue,it?.imageIssue,it?.failed?'部分区域未能识别，请核对':''].filter(Boolean);
+    if (it && it.scoreConflict) issues.push('重复或歧义题号，已保留明确匹配的结果');
+    if (q.type === 'ai' && it) {
+      const value = earnedScore(it.aiScore);
+      if (value !== null && (value < 0 || value > graded.maxScore)) issues.push('模型分值越界，已限制到本题范围');
+      if (Array.isArray(it.aiBreakdown) && it.aiBreakdown.length) {
+        const bd = it.aiBreakdown;
+        const max = bd.reduce((sum,b) => sum + Number(b.max), 0);
+        const sum = bd.reduce((s,b) => s + Number(b.score), 0);
+        if (!Number.isFinite(sum) || bd.some(b => b.score == null || b.score < 0 || b.score > b.max)
+          || (!q.pointPlan?.length && Math.abs(max - graded.maxScore) < 0.001 && Math.abs(sum - value) > 0.01)) {
+          issues.push('分项与总分或上限不符，请核对封顶和扣分规则');
+        }
+      }
+    }
+    if (issues.length) { needsAttention = true; infoNotes.push(...issues); }
     /* 图形作答题：模型看原图给初判，把握度低于阈值（或干脆没给）时必须让老师复核。
        阈值复用「识别把握」那一条，不新增设置项；把握度数字始终写进提示，便于判断。 */
     if (vmode) {
@@ -426,9 +452,10 @@ function gradeSheet(questions, items, rubric = {}) {
       }
     }
     if (it && it.confidence !== undefined && it.confidence !== null && Number(it.confidence) < threshold && !blankAnswer) {
+      needsAttention = true;
       infoNotes.push(`识别把握较低（${Number(it.confidence).toFixed(2)} < ${threshold}），请留意核对`);
     }
-    if (it && it.uncertain && !blankAnswer) infoNotes.push('AI 表示结果不确定，请留意核对');
+    if (it && it.uncertain && !blankAnswer) { needsAttention = true; infoNotes.push('AI 表示结果不确定，请留意核对'); }
     if (graded.detail && graded.detail.pending && !blankAnswer) {
       infoNotes.push(graded.reason + '，已按 0 分计，可在改分面板修正');
       needsAttention = true;
@@ -455,6 +482,10 @@ function gradeSheet(questions, items, rubric = {}) {
       score,
       maxScore: graded.maxScore,
       zeroReason,
+      scoreIssues: issues,
+      assessments: it?.assessments,
+      gradeMissing: !!(it?.invalidPlan || it?.failed || q.type === 'ai' && !zeroReason && graded.detail.pending),
+      uncertain: !!(it && it.uncertain),
       visual: vmode,
       status,
       reviewReasons: [], // 复核机制已移除：恒为空，保留字段兼容前端与历史数据
@@ -502,6 +533,7 @@ function gradeSheet(questions, items, rubric = {}) {
 module.exports = {
   normalizeText,
   parseNumber,
+  earnedScore,
   splitBlanks,
   roundScore,
   gradeQuestion,

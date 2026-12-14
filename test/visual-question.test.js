@@ -92,7 +92,7 @@ test('grader：图形题的"已作图"不被当成作答为空', () => {
 
 /* ============ B1-a：参考答案图随题目走 ============ */
 
-test('取图：region 裁图优先、缺裁图退整页、非图形题不取、坏参考图丢弃', () => {
+test('取图：region 裁图优先、严禁整页回退、非图形题不取、坏参考图丢弃', () => {
   const qs = [
     { id: '17', visual: true },
     { id: '18', visual: true },
@@ -101,7 +101,7 @@ test('取图：region 裁图优先、缺裁图退整页、非图形题不取、�
     { id: '21' }
   ];
   const sheet = {
-    regions: [{ qid: '17', dataUrl: 'data:image/png;base64,R17' }, { qid: '17', dataUrl: 'data:image/png;base64,R17b' }],
+    regions: ['18','19','20'].map(qid=>({qid,dataUrl:'data:image/png;base64,R'+qid})).concat([{ qid: '17', dataUrl: 'data:image/png;base64,R17' }, { qid: '17', dataUrl: 'data:image/png;base64,R17b' }]),
     pages: ['data:image/png;base64,page1']
   };
   qs[1].refImage = 'data:image/jpeg;base64,REF18';
@@ -110,7 +110,7 @@ test('取图：region 裁图优先、缺裁图退整页、非图形题不取、�
   const byQid = out.reduce((m, x) => { m[x.qid] = x; return m; }, {});
   assert.deepStrictEqual(byQid['17'].urls, ['data:image/png;base64,R17', 'data:image/png;base64,R17b'],
     '同一题圈了几块就发几块——只发第一块会让另一半作答静默不判');
-  assert.deepStrictEqual(byQid['18'].urls, ['data:image/png;base64,page1'], '没有裁图时退回整页');
+  assert.deepStrictEqual(byQid['18'].urls, ['data:image/png;base64,R18'], '仅返回对应题区');
   assert.strictEqual(byQid['18'].refUrl, 'data:image/jpeg;base64,REF18', '参考图应带上');
   assert.strictEqual(byQid['19'].refUrl, '', '没上传参考图就是空串');
   assert.strictEqual(byQid['20'].refUrl, '', '非 data:image 前缀的值一律不当图用');
@@ -315,7 +315,7 @@ test('档位要能流进细则生成与写回，且有就地重生成的入口',
   assert.ok(/if \(!q\.visual && d\.visual === 'mixed'\) q\.visual = 'mixed';/.test(src),
     '写回只在老师没手动设过时采纳建议，不覆盖已选档位');
   assert.ok(src.indexOf('async function regenerateRubricForQuestion(') >= 0, '需要就地重生成的入口');
-  const regen = src.slice(src.indexOf('async function regenerateRubricForQuestion('));
+  const regen = src.slice(src.indexOf('async function regenerateRubricForQuestion(')).replace(/\r\n/g,'\n');
   const body = regen.slice(0, regen.indexOf('\n}\n') + 3);
   assert.ok(body.indexOf("visual: visualModeOfLocal(q)") >= 0, '重生成要带上当前档位');
   assert.ok(body.indexOf('only: q.id') >= 0, '只重生成该题，别顺带改别的');

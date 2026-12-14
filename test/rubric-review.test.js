@@ -232,5 +232,5 @@ function listen() {
   server.close();
   await app.stop();
   console.log('\n通过 ' + passed + ' 项，失败 ' + failed + ' 项');
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;
 })().catch((e) => { console.error(e && e.stack || e); process.exit(2); });

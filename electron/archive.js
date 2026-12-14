@@ -9,6 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { app, dialog, ipcMain, shell } = require('electron');
+const { createRecovery, sanitize } = require('./recovery');
+const recovery = createRecovery({ assertRoot, findTaskDir, safeSegment, dialog, configPath });
 const { buildZip, parseZip } = require('../src/zip');
 const { META_FILE, MANIFEST_FILE, makePackageMeta, validatePackage, compareVersions } = require('../src/task-package');
 
@@ -87,9 +89,11 @@ function findTaskDir(taskId) {
 
 function atomicWriteJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+  const isTask = path.basename(file) === 'manifest.json';
+  const tmp = file + '.' + require('node:crypto').randomUUID() + '.tmp';
+  fs.writeFileSync(tmp, isTask ? sanitize(value) : JSON.stringify(value, null, 2), { flag: 'wx', mode: 0o600 });
   fs.renameSync(tmp, file);
+  if (isTask) recovery.record(path.dirname(file), value);
 }
 
 /** 读取并解析 JSON 文件：单个档案损坏不应抛出裸异常中断整个列表。 */
@@ -475,7 +479,7 @@ function renameTaskGroup(input) {
   return { ok: true, from, to: toKey, renamed: tasks.length };
 }
 
-/** 整组删除：整任务目录进系统回收站；回收站不可用时退到工作目录下的 .trash。 */
+/** 新版可恢复删除保留在工作目录 .trash；旧客户端仍走系统回收站。 */
 async function deleteTaskGroup(input) {
   const name = String((input && input.name) || input || '').trim();
   const tasks = tasksInGroup(name);
@@ -494,9 +498,19 @@ async function deleteTaskGroup(input) {
     // 逐份独立处理：某份失败不影响其余继续删除；进入回收站的内容都可恢复。
     try {
       // 必须等到目录真正移入回收站再返回；否则渲染进程立刻扫盘仍能看到旧任务。
-      await shell.trashItem(t.dir);
+      if (input.recoverable) {
+        fs.mkdirSync(fallbackRoot, { recursive: true });
+        if (!fs.lstatSync(fallbackRoot).isDirectory()) throw Error('回收目录不是普通目录');
+        fs.renameSync(t.dir, path.join(fallbackRoot, require('node:crypto').randomUUID()));
+      } else {
+        await shell.trashItem(t.dir);
+      }
       trashed++;
-    } catch (_) {
+    } catch (error) {
+      if (input.recoverable) {
+        failed.push({ id: t.id, message: error.message });
+        continue;
+      }
       try {
         fs.mkdirSync(fallbackRoot, { recursive: true });
         const fallback = path.join(fallbackRoot, safeSegment(name, 'exam') + '-' + String(t.id) + '-' + Date.now());
@@ -594,7 +608,7 @@ async function exportPackage(input) {
   });
   const entries = [
     { name: META_FILE, data: Buffer.from(JSON.stringify(meta, null, 2), 'utf8') },
-    { name: MANIFEST_FILE, data: fs.readFileSync(manifestPath) }
+    { name: MANIFEST_FILE, data: Buffer.from(sanitize(manifest), 'utf8') }
   ];
   if (kind === 'full') {
     const origDir = path.join(dir, 'originals');
@@ -708,7 +722,11 @@ function importPackage(input) {
   }
 }
 
-function register() {
+function register(authorize = () => true) {
+  ipcMain.handle('wenyan-archive:recovery', (e, input) => {
+    if (!authorize(e)) throw Error('无权访问归档');
+    return recovery.handle(input);
+  });
   ipcMain.handle('wenyan-archive:get-config', getConfig);
   ipcMain.handle('wenyan-archive:choose-root', chooseRoot);
   ipcMain.handle('wenyan-archive:set-root', (_e, root) => setRoot(root));

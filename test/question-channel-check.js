@@ -71,6 +71,9 @@ function qidsOf(text) {
 
 /** 按提示词判型：识别抄录 / 主观判分 / 扣分判定。分数由「应答的服务编号」编码，便于反查归属。 */
 function reply(text, tag) {
+  if(text.includes(REGION_MANY)){
+    return JSON.stringify({results:['16','17','18','19'].map((qid,i)=>({region:i+1,qid,answer:'学生手写：'+qid+' 的答案内容，答出了氧化剂。',confidence:1}))});
+  }
   if (isRegionCall(text)) {
     const qid = (text.match(/第 (\S+?) 题/) || [])[1] || '16';
     return '学生手写：' + qid + ' 的答案内容，答出了氧化剂。';

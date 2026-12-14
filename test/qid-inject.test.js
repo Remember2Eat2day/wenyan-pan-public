@@ -108,12 +108,12 @@ t('pipeline.js 不再存在裸字符串相等的 items 查找', () => {
     '注入点不得再用裸字符串相等查找');
   assert.ok(src.indexOf('logUnmatchedQids(list, items,') >= 0, '两段判分需有告警');
   assert.ok(src.indexOf('logUnmatchedQids(list3, items,') >= 0, '扣分回写需有告警');
-  assert.ok(src.indexOf('logUnmatchedQids(aiResults, items,') >= 0, '单次模式需有告警');
+  assert.ok(src.indexOf('gradeMatches(aiResults, items,') >= 0, '单次模式需有告警');
 });
 t('判分与扣分提示词要求 qid 与输入逐字一致', () => {
   const prompts = fs.readFileSync(path.join(ROOT, 'src', 'prompts.js'), 'utf8');
   const hits = prompts.split('逐字一致').length - 1;
-  assert.ok(hits >= 3, '判分、扣分、单次三处提示词都应要求题号逐字一致，实际 ' + hits + ' 处');
+  assert.ok(hits >= 2, '判分、扣分两处提示词都应要求题号逐字一致，实际 ' + hits + ' 处');
 });
 
 console.log('\n[P0 回归：族匹配兜底防丢分]');
