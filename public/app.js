@@ -185,7 +185,7 @@ const state = {
   // 人工阅卷窗口：运行时状态。save 是当前份的保存闭包（回车/数字键共用），
   // panel 控制「回评 / 看答案」浮层，quick 是「点分数就提交」开关，buf 是数字键缓冲。
   qmark: { open: false, qid: '', idx: 0, zoom: 1, tx: 0, ty: 0, token: 0, save: null,
-    panel: '', jump: 'pending', quick: false, buf: '', digit: null, back: null },
+    panel: '', jump: 'pending', quick: false, buf: '', digit: null, back: null, fitQid: '' },
   // 断点续评落点：{ task, key }，key 是答题卡的稳定键；只记位置，不动成绩。
   qmarkResume: null,
   running: false,
@@ -12911,7 +12911,7 @@ async function qmarkPageDataUrl(file) {
 /** 把窗口状态清回初始值（打开与关闭都走这里，免得漏字段）。 */
 function qmarkReset() {
   state.qmark = { open: false, qid: '', idx: 0, zoom: 1, tx: 0, ty: 0, token: 0, save: null,
-    panel: '', jump: 'pending', quick: false, buf: '', digit: null, back: null };
+    panel: '', jump: 'pending', quick: false, buf: '', digit: null, back: null, fitQid: '' };
 }
 
 function qmarkTaskId() { return String((state.currentTask && state.currentTask.id) || ''); }
@@ -12994,7 +12994,7 @@ function renderQmark() {
       b.addEventListener('click', () => {
         // 换题时缩放重置（各题裁图尺寸差得多），份号落到这道题还没给分的那一份
         st.qid = String(q.qid); st.idx = qmarkStartIdx(groups, st.qid);
-        st.zoom = 1; st.tx = 0; st.ty = 0; st.panel = '';
+        st.zoom = 1; st.tx = 0; st.ty = 0; st.panel = ''; st.fitQid = '';
         renderQmark();
       });
       chips.appendChild(b);
@@ -13006,9 +13006,10 @@ function renderQmark() {
   // 左：作答裁图（缩放 / 拖拽平移）+ 回评 + 看答案
   const left = el('div', 'cal-stage-col');
   // 切份只复位平移、保留放大倍率：上一份放大到 2.0 看清了，下一份不必再放一次。
+  // 2.6.x：切份连平移也保留——上一份放大拖到批注处，下一份直接还在视野里。
   const go = (i) => {
     if (i < 0 || i > groups.length - 1) return;
-    st.idx = i; st.tx = 0; st.ty = 0;
+    st.idx = i;
     renderQmark();
   };
   const nav = el('div', 'cal-stage-nav');
@@ -13076,7 +13077,7 @@ function renderQmark() {
   zoomCtl.append(
     mkBtn('－', () => { st.zoom = Math.max(0.5, st.zoom / 1.2); applyT(); }),
     mkBtn('＋', () => { st.zoom = Math.min(8, st.zoom * 1.2); applyT(); }),
-    mkBtn('实际', () => { st.zoom = 1; st.tx = 0; st.ty = 0; applyT(); })
+    mkBtn('实际', () => { st.zoom = 1; st.tx = 0; st.ty = 0; st.fitQid = st.qid; applyT(); })
   );
   zoomCtl.appendChild(el('span', 'muted', 'Ctrl+滚轮缩放 · 按住拖拽平移'));
   left.appendChild(zoomCtl);
@@ -13155,7 +13156,7 @@ function renderQmark() {
       const score = Math.max(0, Math.min(points, Number(raw) || 0));
       // 状态跟着分数走：满分记得分、零分记未得分、其余记人工给分，不让老师再选一次。
       const moved = advance && st.idx < groups.length - 1;
-      if (moved) { st.idx++; st.tx = 0; st.ty = 0; }
+      if (moved) { st.idx++; }
       st.buf = '';
       rememberQmark(groups[st.idx]);   // 续评落点先跟着走，qmarkSave 里的 saveSettings 把它存下来
       qmarkSave(group, st.qid, score, qmarkStatusFor(score, points), note.value);
@@ -13243,6 +13244,20 @@ function renderQmark() {
         if (res.crops.length > 1) wrap.appendChild(el('div', 'qmark-crop-tag', '第 ' + (i + 1) + ' 块，共 ' + res.crops.length + ' 块'));
       });
       stage.appendChild(wrap);
+      // 2.6.x 默认视图「上下对齐界面边框」：每题首帧按舞台高度适配裁图（fit 一次），
+      // 之后切份/缩放/拖拽都沿用老师当前状态；「实际」按钮与换题会重新适配。
+      // offsetHeight 取的是布局高度，不受当前 transform 影响，无需先复位。
+      if (st.fitQid !== st.qid) {
+        st.fitQid = st.qid;
+        try {
+          const imgs = Array.from(wrap.querySelectorAll('img'));
+          await Promise.all(imgs.map((im) => (im.decode ? im.decode().catch(() => {}) : Promise.resolve())));
+          if (token !== st.token || !st.open) return;
+          const contentH = wrap.offsetHeight || 1;
+          const fit = stage.clientHeight > 40 ? (stage.clientHeight - 12) / contentH : 1;
+          st.zoom = Math.max(0.5, Math.min(8, fit));
+        } catch (e) { /* 量不到就保持默认倍率 */ }
+      }
       applyT();
     } else {
       const pages = Array.isArray(row && row.pages) ? row.pages : [];

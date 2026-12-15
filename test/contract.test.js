@@ -3591,6 +3591,19 @@ t('人工判分：判分方式即开关，题不进载荷，人工阅卷窗口�
   assert.ok(css.indexOf('.qmark-ai') < 0, '已废弃的 .qmark-ai 样式应删除');
 });
 
+/* ---------------- 增补与旁批识别（2.6.x） ---------------- */
+console.log('\n[增补与旁批]');
+t('抄录提示词含增补/旁批归位规则，裁图带左右旁批条带', () => {
+  const pr = fs.readFileSync(path.join(ROOT, 'src', 'prompts.js'), 'utf8');
+  assert.ok(pr.includes('【增补与旁批】'), '云端抄录提示词需有增补/旁批规则块');
+  assert.ok(pr.includes('绝不允许把这段字丢掉'), '红线：旁批文字不得丢失');
+  assert.ok(pr.includes('插到与它上下对齐的那一行里'), '兼容模式需有精简版规则');
+  const vis = fs.readFileSync(path.join(ROOT, 'public', 'vision.js'), 'utf8');
+  assert.ok(vis.includes('const gutter = Math.min(64, Math.max(12, Math.round(w * 0.03)));'),
+    '左右旁批条带按比例且钳制 12–64px');
+  assert.ok(vis.includes('adaptive?64:8,adaptive?32:8'), '只放宽横向余量，纵向维持原状');
+});
+
 /* ---------------- 跨页合并徽标移除（2.5.x） ---------------- */
 console.log('\n[跨页合并提示移除]');
 t('跨页/跨栏合并徽标已从界面删除，数据标志保留', () => {
@@ -3625,10 +3638,17 @@ t('回评面板、点分即提交开关、答案浮层、缩放延续、数字�
   assert.ok(win.indexOf('rubricTextOf(qCfg)') >= 0, '细则要复用题目配置，不能另抄一份');
   assert.ok(win.indexOf("'qmark-stage-wrap'") >= 0, '浮层需挂在裁图容器上，避免被裁图刷新冲掉');
 
-  // 切份保留放大倍率（只复位平移）；换题才重置
+  // 2.6.x：切份完整保留视图态（倍率+平移都记忆）；换题与「实际」按钮才重置
   assert.strictEqual((win.match(/st\.zoom = 1/g) || []).length, 2,
     '窗口内只应有两处重置缩放（换题 + 「实际」按钮），实测 ' + (win.match(/st\.zoom = 1/g) || []).length + ' 处');
-  assert.ok(win.indexOf('st.idx = i; st.tx = 0; st.ty = 0;') >= 0, '切份需保留倍率、只复位平移');
+  assert.ok(win.indexOf('st.idx = i;\n    renderQmark();') >= 0, '切份需完整保留视图态（倍率与平移）');
+  assert.ok(win.indexOf('st.fitQid !== st.qid') >= 0 && win.indexOf('(stage.clientHeight - 12) / contentH') >= 0,
+    '每题首帧需按舞台高度适配（默认上下对齐界面边框），之后不再覆盖老师视图态');
+
+  // 2.6.x 给分数字调大：走 --fs-score 令牌
+  assert.ok(css.indexOf('--fs-score: 18px') >= 0, '需要给分数字字号令牌');
+  assert.ok(css.indexOf('.qmark-score-btn { min-width: 58px') >= 0 && css.indexOf('font-size: var(--fs-score)') >= 0,
+    '分值按钮与输入框需调大并走令牌');
 
   // 数字键直接给分
   assert.ok(win.indexOf('st.digit = (d) =>') >= 0 && win.indexOf('st.back = () =>') >= 0, '缺少数字键给分的入口');

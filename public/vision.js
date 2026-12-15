@@ -22,9 +22,10 @@
 
   // Never move or shrink the teacher's box. Stop padding at adjacent boxes,
   // including diagonal neighbors and the identity area.
-  function limits(box, neighbors, width, height, pad) {
-    const b = { left: Math.max(0,box.left-pad), top: Math.max(0,box.top-pad),
-      right: Math.min(width,box.right+pad), bottom: Math.min(height,box.bottom+pad) };
+  // 2.6.x：横向余量单独放宽（旁批条带），纵向维持原值——小图页不因此整页读取。
+  function limits(box, neighbors, width, height, padX, padY) {
+    const b = { left: Math.max(0,box.left-padX), top: Math.max(0,box.top-padY),
+      right: Math.min(width,box.right+padX), bottom: Math.min(height,box.bottom+padY) };
     for (const n of neighbors) {
       if (n.left >= b.right || n.right <= b.left || n.top >= b.bottom || n.bottom <= b.top) continue;
       if (n.left < box.right && n.right > box.left && n.top < box.bottom && n.bottom > box.top)
@@ -67,7 +68,7 @@
 
     // Follow contiguous ink across the boundary until a gap of 3 pixels.
     let edge = false, adjusted = false;
-    function reach(profile, start, dir, room) {
+    function reach(profile, start, dir, room, base) {
       let last = -Infinity;
       for (let i=-2; i<=0; i++) if (profile[start+i*dir]) last = i;
       if (last !== -Infinity) {
@@ -75,13 +76,17 @@
         if (adaptive) for (let i=1; i<=room && i-last<=3; i++)
           if (profile[start+i*dir]) last = i;
       }
-      const pad = Math.min(room,Math.max(8,last+3));
+      const pad = Math.min(room,Math.max(base,8,last+3));
       if (pad>8) adjusted = true;
       return pad;
     }
+    // 2.6.x 旁批条带：左右各无条件带上一点空白——学生补写的字常写在页边且未必画
+    // 插入号，只按墨迹连续性扩边够不着。邻框挡路时 room 自然收窄，不会吞掉隔壁题区；
+    // 上下不加（行间小字本来就落在框内）。
+    const gutter = Math.min(64, Math.max(12, Math.round(w * 0.03)));
     const rect = {
-      left: box.left-reach(cols,left,-1,left), right: box.right+reach(cols,right-1,1,w-right),
-      top: box.top-reach(rows,top,-1,top), bottom: box.bottom+reach(rows,bottom-1,1,h-bottom)
+      left: box.left-reach(cols,left,-1,left,gutter), right: box.right+reach(cols,right-1,1,w-right,gutter),
+      top: box.top-reach(rows,top,-1,top,0), bottom: box.bottom+reach(rows,bottom-1,1,h-bottom,0)
     };
     const inkRatio = ink/count;
     const lowQuality = bg<120 || inkRatio>.55 || Math.min(bottom-top,right-left)<24 ||
@@ -155,7 +160,8 @@
     const others = neighbors.filter(n => n !== region && (!region.id || region.id !== n.id) &&
       Number(n.page||1)===Number(region.page||1))
       .map(n => bounds(n,width,height));
-    const area = limits(box,others,width,height,adaptive?32:8);
+    // 2.6.x：横向 64px 容纳左右旁批条带（limits 会按邻框收窄），纵向保持 32/8
+    const area = limits(box,others,width,height,adaptive?64:8,adaptive?32:8);
     const key = JSON.stringify([width,height,box,area,adaptive]);
     // Source canvases are immutable per decoded page. Cache only measurements.
     if (!cache.has(canvas)) cache.set(canvas,new Map());

@@ -70,6 +70,7 @@
   --fs-label:   14px;
   --fs-body:    14px;    /* 正文基准（原 --fs-body 在后面的 :root 里也是 14px，一致） */
   --fs-body-lg: 16px;    /* 长文正文 */
+  --fs-score: 18px;      /* 人工阅卷给分数字：一眼可读、一指可点（2.6.x） */
   --fs-h3:      18px;
   --fs-h2:      20px;
   --fs-h1:      24px;
@@ -3270,7 +3271,8 @@ body.has-task-bar .app-main { padding-bottom: 34px; }
 .cal-score-form { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .cal-score-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-control); }
 .cal-score-qid { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cal-score-row input { width: 72px; flex: 0 0 auto; padding: 4px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); }
+/* 2.6.x 人工阅卷给分数字调大：输入框与分值按钮都做成一眼可读、一指可点 */
+.cal-score-row input { width: 104px; flex: 0 0 auto; padding: 9px 10px; font-size: var(--fs-score); font-weight: var(--fw-semibold); border: 1px solid var(--border-strong); border-radius: var(--radius-xs); }
 .cal-score-col .cal-foot { margin-top: 12px; flex-wrap: wrap; }
 
 /* ===== 人工阅卷（判分方式 = 人工判分的题） ===== */
@@ -3298,8 +3300,8 @@ body.has-task-bar .app-main { padding-bottom: 34px; }
 .qmark-ans-body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
 .qmark-ans-sec { font-size: var(--fs-caption); color: var(--text-3); margin-top: 4px; }
 .qmark-ans-text { font-size: var(--fs-control); color: var(--text); white-space: pre-wrap; word-break: break-word; }
-.qmark-score-grid { display: flex; flex-wrap: wrap; gap: 6px; }
-.qmark-score-btn { min-width: 40px; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--panel); color: var(--text); font-size: var(--fs-control); cursor: pointer; }
+.qmark-score-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.qmark-score-btn { min-width: 58px; padding: 11px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--panel); color: var(--text); font-size: var(--fs-score); font-weight: var(--fw-semibold); cursor: pointer; }
 .qmark-score-btn:hover { border-color: var(--primary); }
 .qmark-score-btn.on { background: var(--send-bg, var(--primary)); border-color: var(--send-bg, var(--primary)); color: var(--on-accent); font-weight: var(--fw-semibold); }
 
