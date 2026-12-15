@@ -9452,8 +9452,24 @@ function combinedResults(group) {
     .map((r) => Object.assign({}, r, { _category: r.category === 'objective' ? 'objective' : 'subjective' }));
   const obj = mergedResults(groupOmrResult(group), group).map((r) =>
     Object.assign({}, r, { _category: 'objective' }));
-  // 整份卷没跑过 AI 判分（只有机读卡）时不补行：那是「未判分」卷，另有专门口径。
-  if (!res) return obj.concat(subj);
+  // 整份卷没跑过 AI 判分（只有机读卡）时 AI 题不补行：那是「未判分」，另有专门口径。
+  // 但人工题照补（2.5.x 修复）：人工判分不依赖模型结果——老师机读完就能直接批
+  // 「人工判分」题，分数也要能进统计与导出；此前这里整段跳过导致人工阅卷面板
+  // 对着有标注裁图的题报「这份答卷里没有这道题」。
+  if (!res) {
+    const manualRows = synthesizedRows(group, res).filter((r) => r.manual);
+    const subj2 = subj.slice();
+    manualRows.forEach((row) => {
+      const idx = questionIndexOfQid(row.qid);
+      let pos = 0;
+      subj2.forEach((r, i) => {
+        const ci = questionIndexOfQid(r.qid);
+        if (ci >= 0 && ci < idx) pos = i + 1;
+      });
+      subj2.splice(pos, 0, row);
+    });
+    return obj.concat(subj2);
+  }
   // 人工判 / 未判的题按题目配置补行，并插回题目顺序里（AI 行之间的相对顺序不动）。
   synthesizedRows(group, res).forEach((row) => {
     const idx = questionIndexOfQid(row.qid);

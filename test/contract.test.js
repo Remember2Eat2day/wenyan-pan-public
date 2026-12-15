@@ -3554,7 +3554,9 @@ t('人工判分：判分方式即开关，题不进载荷，人工阅卷窗口�
   ['!isManualQid(r.qid)', 'synthesizedRows(group, res)', 'questionIndexOfQid(row.qid)'].forEach((s) => {
     assert.ok(comb.indexOf(s) >= 0, 'combinedResults 缺少 ' + s);
   });
-  assert.ok(comb.indexOf('if (!res) return obj.concat(subj);') >= 0, '整卷没跑过 AI 判分时不补行，避免把未判分卷当成有成绩');
+  // 2.5.x：未跑 AI 的卷只补人工题行（机读完即可批人工题、分数进统计），AI 题仍不造行
+  assert.ok(comb.indexOf('synthesizedRows(group, res).filter((r) => r.manual)') >= 0,
+    '整卷没跑过 AI 判分时只补人工题行，AI 题不当成有成绩');
 
   // 存储与「改分」共用同一 qid 键，走既有校正通道：总分、统计、导出自动跟随
   const save = js.slice(js.indexOf('function qmarkSave('), js.indexOf('/** 「人工阅卷」入口按钮'));
