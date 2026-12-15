@@ -3591,6 +3591,17 @@ t('人工判分：判分方式即开关，题不进载荷，人工阅卷窗口�
   assert.ok(css.indexOf('.qmark-ai') < 0, '已废弃的 .qmark-ai 样式应删除');
 });
 
+/* ---------------- 跨页合并徽标移除（2.5.x） ---------------- */
+console.log('\n[跨页合并提示移除]');
+t('跨页/跨栏合并徽标已从界面删除，数据标志保留', () => {
+  assert.ok(!js.includes("badge cont', '跨页合并'"), '评分表徽标渲染已删');
+  assert.ok(!js.includes('跨页/跨栏合并 ${'), '识别结果头徽标渲染已删');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'grader.js'), 'utf8').includes('merged: !!(it && it.merged)'),
+    'merged 数据标志仍产出（统计/导出/续查用）');
+  const dm = fs.readFileSync(path.join(ROOT, 'src', 'demo.js'), 'utf8');
+  assert.ok(!dm.includes("note: '跨页合并'"), '演示通道不再写该备注文案');
+});
+
 console.log('\n[人工阅卷窗口：回评 · 速给 · 看答案]');
 t('回评面板、点分即提交开关、答案浮层、缩放延续、数字键给分、断点续评', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');

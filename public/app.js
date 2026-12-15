@@ -12181,10 +12181,8 @@ function renderOcr() {
     if (pages.length > 1) {
       top.appendChild(el('span', 'badge page', `第 ${pages.join('、')} 页`));
     }
-    if (r.merged || (r.fragments && r.fragments > 1)) {
-      const n = r.fragments && r.fragments > 1 ? r.fragments : 2;
-      top.appendChild(el('span', 'badge cont', `跨页/跨栏合并 ${n} 段`));
-    }
+    // 2.5.x：「跨页/跨栏合并 N 段」徽标已删——跨页合并是正常处理（数据标志 merged/fragments
+    // 保留供统计与导出用），不再作为提示打扰；「第 N 页」位置信息保留。
     if (r.qidMode && r.qidMode !== 'exact') {
       top.appendChild(el('span', 'badge review', QID_MODE_TEXT[r.qidMode] || r.qidMode));
     }
@@ -12568,7 +12566,7 @@ function renderScores() {
     else if (r._category === 'subjective' && summary.objective.count) qidTd.appendChild(el('span', 'badge subj', '主观'));
     const rpages = Array.isArray(r.pages) ? r.pages : [];
     if (rpages.length > 1) qidTd.appendChild(el('span', 'badge page', `第 ${rpages.join('、')} 页`));
-    if (r.merged) qidTd.appendChild(el('span', 'badge cont', '跨页合并'));
+    // 2.5.x：「跨页合并」徽标已删（同上，merged 数据标志保留）
     tr.appendChild(qidTd);
     tr.appendChild(el('td', null, r.ungraded ? '未判' : (TYPE_LABEL[r.type] || r.type)));
     const ansTd = el('td', 'ans');

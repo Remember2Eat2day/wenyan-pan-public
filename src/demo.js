@@ -90,7 +90,7 @@ function demoOcr({ sheetName, questions, pages }) {
       qid: first.qid,
       answer: tail,
       confidence: Math.max(0, first.confidence - 0.05),
-      note: '跨页合并',
+      note: '',   // 2.5.x：不再演示「跨页合并」备注文案（合并行为本身保留）
       pages: [2]
     });
   }
