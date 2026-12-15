@@ -1721,6 +1721,8 @@ body.printing-cards #wallpaper, body.printing-cards #wallDim { display: none !im
 .align-block .field-hint { display: block; margin-top: 6px; line-height: 1.5; }
 .align-block .btn-row { margin: 6px 0; }
 .anno-pages { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+/* 动态禁用态（renderPageTabs 函数式 disabled）：视觉置灰但保留事件通道，点击时实时拦截 */
+.anno-page.page-tab-off { opacity: .45; cursor: not-allowed; }
 /* 预览区页条（2.2.3）：行＝份后，翻页与拆并收在预览上方 */
 .preview-page-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 8px; }
 .preview-page-bar .anno-pages { margin: 0; }

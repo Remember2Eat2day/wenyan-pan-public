@@ -3913,6 +3913,24 @@ t('裸小问必回提示词、分值连写剥离、排序按钮与来源标注',
   assert.ok(js.includes("btnQidSort.addEventListener('click'"), '按钮绑定');
 });
 
+/* ---------------- 偶发切页无效修复（档案 #12） ---------------- */
+console.log('\n[页条实时禁用判定]');
+t('renderPageTabs 不再封渲染时快照；阅卷态翻转同步页条', () => {
+  const rpt = js.slice(js.indexOf('function renderPageTabs'), js.indexOf('function syncOmrToActiveSheet'));
+  assert.ok(rpt.includes("typeof disabled === 'function' ? !!disabled() : !!disabled"), '点击时需实时求值');
+  assert.ok(rpt.includes("if (!isOff()) onPick(i)"), '门禁在点击时判定，不是闭包快照');
+  assert.ok(!rpt.includes('i !== current'), '陈旧 current 守卫已移除（onPick 幂等）');
+  assert.ok(rpt.includes("b.classList.add('page-tab-off')"), '动态模式用 class 视觉标记而非硬 disabled');
+  assert.ok(js.includes("}, () => (state.runStage || 'idle') !== 'idle');"), '预览页条传函数');
+  assert.ok(js.includes('}, () => qidOrOmrBusy());'), '机读页条传函数');
+  assert.ok(js.includes('}, () => qidDetectState.busy);'), '题号弹窗页条传函数');
+  const rrb = js.slice(js.indexOf('function renderRunButton'), js.indexOf('function renderRunButton') + 900);
+  assert.ok(rrb.includes('if (stage !== runStagePainted)') && rrb.includes('renderPreviewPageBar(activeFile())'),
+    '阅卷态翻转时同步页条视觉态（防进度 tick 高频重画才做的去抖）');
+  const cssNow = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(cssNow.includes('.anno-page.page-tab-off'), '动态禁用样式存在');
+});
+
 /* ---------------- 名册库与模糊匹配（2.3.0） ---------------- */
 console.log('\n[名册库 / 疑似建议 / 二级窗毛玻璃]');
 t('名册库：独立存储键、增删改切换、快照迁移、按钮痕迹', () => {

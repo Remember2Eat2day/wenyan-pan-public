@@ -7141,14 +7141,23 @@ function omrStageFile() {
 
 function renderPageTabs(box, count, current, onPick, disabled) {
   if (!box) return;
+  /* 2.4.x 修复「偶发切页无效」：旧实现把渲染时刻的 disabled 布尔快照封进点击闭包，
+   * 阅卷结束后若无重渲染，点击被旧快照永久吞掉。现支持传函数：点击时实时判定；
+   * 动态模式下不再设 DOM disabled（那会在浏览器层面掐死事件），用 class 标视觉态。
+   * 同时去掉 i!==current 的陈旧守卫——onPick 对同页本就幂等。 */
+  const isOff = () => (typeof disabled === 'function' ? !!disabled() : !!disabled);
   box.innerHTML = '';
   box.hidden = count < 2;
   if (count < 2) return;
   for (let i = 1; i <= count; i++) {
     const b = el('button', 'anno-page' + (i === current ? ' active' : ''), '第 ' + i + ' 页');
     b.type = 'button';
-    if (disabled) b.disabled = true;
-    b.addEventListener('click', () => { if (!disabled && i !== current) onPick(i); });
+    if (typeof disabled === 'function') {
+      if (disabled()) b.classList.add('page-tab-off');
+    } else if (disabled) {
+      b.disabled = true;
+    }
+    b.addEventListener('click', () => { if (!isOff()) onPick(i); });
     box.appendChild(b);
   }
 }
@@ -7625,7 +7634,7 @@ function renderOmrStage() {
     }
     renderOmr();
     saveSettings();
-  }, qidOrOmrBusy());
+  }, () => qidOrOmrBusy());
   const lbl = $('#omrPageLabel');
   if (lbl) {
     const n = g && g.files ? g.files.length : 0;
@@ -11165,7 +11174,7 @@ function renderPreviewPageBar(f) {
   bar.hidden = n < 2 && !canMerge;
   renderPageTabs($('#previewPages'), n, idx, (p) => {
     if (g && g.files[p - 1]) setActiveFile(g.files[p - 1].id);
-  }, (state.runStage || 'idle') !== 'idle');
+  }, () => (state.runStage || 'idle') !== 'idle');
   const lbl = $('#previewPageLabel');
   if (lbl) {
     lbl.hidden = n < 2;
@@ -11385,7 +11394,7 @@ function qidSheetFile(p) {
 function renderQidPagesBar() {
   const box = $('#qidPages');
   if (!box) return;
-  renderPageTabs(box, qidDetectState.pageCount, qidDetectState.page, (p) => { qidSwitchPage(p); }, qidDetectState.busy);
+  renderPageTabs(box, qidDetectState.pageCount, qidDetectState.page, (p) => { qidSwitchPage(p); }, () => qidDetectState.busy);
 }
 
 /** 弹窗内切页：PDF 懒页按需解码；已框区域按页保留，不会丢。 */
@@ -13967,10 +13976,20 @@ function runResumeProgress() {
 }
 
 /** 统一渲染阅卷按钮（1.1.0）：空闲=开始/继续，进行中=暂停，暂停中=禁用；有进度时显示「重新开始」。 */
+/* renderRunButton 会被进度刷新高频调用：页条只在阅卷态真正翻转时重画一次，
+ * 避免每秒重建页签丢焦点/抖动（2.4.x 修偶发切页无效的配套）。 */
+let runStagePainted = '';
 function renderRunButton() {
   const btn = $('#btnRun');
   if (!btn) return;
   const stage = state.runStage || 'idle';
+  // 2.4.x（修偶发切页无效）：阅卷态每次翻转都同步预览页条的视觉禁用态；
+  // 点击门禁本身已是实时判定，这里保证按钮外观不再停留在旧状态。
+  if (stage !== runStagePainted) {
+    runStagePainted = stage;
+    const ppb = $('#previewPageBar');
+    if (ppb && !ppb.hidden && typeof renderPreviewPageBar === 'function') renderPreviewPageBar(activeFile());
+  }
   // 阅卷进行中禁用「清空列表」，防止误清正在处理的批次
   const clearBtn = $('#btnClearFiles');
   if (clearBtn) clearBtn.disabled = (stage === 'preparing' || stage === 'running' || stage === 'stopping');
