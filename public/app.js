@@ -11006,10 +11006,20 @@ function visibleSheetGroups() {
   return groups.filter((g) => identityTextOfGroup(g).indexOf(kw) >= 0);
 }
 
-/** 份级状态：有结果即已阅；无结果但任一页失败/停止按对应态；否则待阅。 */
+/** 份级状态：有结果即已阅；无结果但任一页失败/停止按对应态；否则待阅。
+ *  2.4.0 口径修正：只有客观（机读）结果而卷面还有 AI/人工题时算「半阅」，
+ *  不再冒充已阅——续跑队列（isGroupDone）不受影响，仍按主观结果判定。 */
 function sheetStatusOf(g) {
   const fs = (g && g.files) || [];
-  if (fs.some((f) => (f.status === 'done' && f.result) || f.omrResult)) return 'done';
+  const hasObj = fs.some((f) => f.omrResult);
+  const hasSubj = fs.some((f) => f.result);
+  if (hasObj || hasSubj) {
+    const qs = (state.grading && state.grading.questions) || [];
+    const needObj = qs.some((q) => { const t = normalizeQuestionType(q.type); return t !== 'ai' && t !== 'manual'; });
+    const needSubj = qs.some((q) => { const t = normalizeQuestionType(q.type); return t === 'ai' || t === 'manual'; });
+    if ((hasObj || !needObj) && (hasSubj || !needSubj)) return 'done';
+    return 'partial';
+  }
   if (fs.some((f) => f.status === 'error')) return 'error';
   if (fs.some((f) => f.status === 'stopped')) return 'stopped';
   return 'pending';
@@ -11062,9 +11072,10 @@ function renderSheetList() {
     }
     const st = sheetStatusOf(g);
     const badgeClass = st === 'done' ? 'done' : st === 'error' ? 'error'
-      : st === 'stopped' ? 'review' : 'pending';
+      : st === 'stopped' ? 'review' : st === 'partial' ? 'review' : 'pending';
     const badgeText = st === 'done' ? '已阅' : st === 'error' ? '失败'
-      : st === 'stopped' ? '已停止' : '待阅';
+      : st === 'stopped' ? '已停止' : st === 'partial'
+        ? (g.files.some((f) => f.omrResult) ? '客观已阅' : '主观已阅') : '待阅';
     sub.appendChild(el('span', 'badge ' + badgeClass, badgeText));
     if (g.files.length > 1) {
       sub.appendChild(el('span', 'badge page', `共 ${g.files.length} 页`));
@@ -11073,7 +11084,7 @@ function renderSheetList() {
       sub.appendChild(el('span', 'badge missing-src', '原图缺失'));
     }
     const res = groupResult(g) || groupOmrResult(g);
-    if (st === 'done' && res && res.total != null && res.fullScore != null) {
+    if ((st === 'done' || st === 'partial') && res && res.total != null && res.fullScore != null) {
       sub.appendChild(el('span', null, `${res.total}/${res.fullScore} 分`));
     } else {
       sub.appendChild(el('span', null, fmtSize(g.files.reduce((s, f) => s + (Number(f.size) || 0), 0))));

@@ -3882,6 +3882,20 @@ t('默认超时 60s→120s（预设与兜底一致）', () => {
     '按题接入覆盖兜底');
 });
 
+/* ---------------- 半阅状态（2.4.0） ---------------- */
+console.log('\n[评阅列表半阅口径]');
+t('已阅=客观+主观齐；只出一边是「半阅」徽标', () => {
+  const ss = js.slice(js.indexOf('function sheetStatusOf'), js.indexOf('function renderSheetList'));
+  assert.ok(ss.includes("return 'partial'"), '份级状态需有 partial 档');
+  assert.ok(ss.includes('needObj') && ss.includes('needSubj'), '按卷面题型需求判定');
+  const list = js.slice(js.indexOf('function renderSheetList()'), js.indexOf('function activeFile()'));
+  assert.ok(list.includes("'客观已阅'") && list.includes("'主观已阅'"), '半阅徽标分方向文案');
+  assert.ok(list.includes("(st === 'done' || st === 'partial') && res && res.total != null"), '半阅行也显示已得分');
+  // 续跑口径不得被徽标改造带偏：isGroupDone 仍要求主观 result
+  const igd = js.slice(js.indexOf('function isGroupDone'), js.indexOf('function isGroupDone') + 200);
+  assert.ok(igd.includes("f.status === 'done' && f.result"), 'isGroupDone 保持主观结果口径（续跑不受影响）');
+});
+
 /* ---------------- 名册库与模糊匹配（2.3.0） ---------------- */
 console.log('\n[名册库 / 疑似建议 / 二级窗毛玻璃]');
 t('名册库：独立存储键、增删改切换、快照迁移、按钮痕迹', () => {
