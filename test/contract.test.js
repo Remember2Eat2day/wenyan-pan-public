@@ -3650,6 +3650,9 @@ t('接口设置三卡：模型名进连接卡、程序员项收高级、policy �
   const adv = html.slice(html.indexOf('id="grpAdv"'), html.indexOf('</section>', html.indexOf('id="grpAdv"')));
   assert.ok(adv.indexOf('id="qchFold"') >= 0 && adv.indexOf('id="cfgAuthType"') >= 0 && adv.indexOf('id="cfgTemperature"') >= 0,
     '高级卡须收编鉴权/生成参数/按题接入');
+  assert.ok(adv.indexOf('id="recogChannel"') >= 0, '识别专用接入应归高级卡（用户拍板）');
+  const grade = html.slice(html.indexOf('id="grpGrade"'), html.indexOf('id="grpAdv"'));
+  assert.ok(grade.indexOf('id="recogChannel"') < 0, '判分方式卡不应再有识别专用接入');
   const pol = fs.readFileSync(path.join(ROOT, 'public', 'policy.js'), 'utf8');
   assert.ok(pol.includes("getElementById('grpAdv') || document.getElementById('grpModel')"), 'policy 锚点应改挂高级卡并留旧结构兜底');
 });

@@ -962,22 +962,7 @@
               </label>
             </div>
             <small id="thinkHint" class="field-hint">跟随模型默认：不额外发送任何思考参数。</small>
-            <div class="recog-channel" id="recogChannel">
-              <div class="recog-channel-head"><span class="label-with-tip">识别专用接入（可选） <span class="info-tip" tabindex="0" role="note" data-tip="只作用于「文字识别 / 抄录」这一步，可用另一家厂商的接口与模型；判分、扣分、助手仍用主模型。三项全部留空则识别沿用主通道。单次调用模式下无法单独换模型。点「测试连接」会同时检测两条通道。"></span></span></div>
-              <label class="field">
-                <span>识别接口地址 Base URL（留空沿用主通道）</span>
-                <input type="text" id="cfgRecogBaseUrl" placeholder="留空＝用上方主接口" autocomplete="off" />
-              </label>
-              <label class="field">
-                <span>识别 API Key（留空沿用主通道）</span>
-                <input type="password" id="cfgRecogApiKey" placeholder="留空＝用上方 Key" autocomplete="off" spellcheck="false" />
-              </label>
-              <label class="field">
-                <span>识别模型名称（留空沿用主模型）</span>
-                <input type="text" id="cfgRecogModel" placeholder="例如用于 OCR 更强的视觉模型" autocomplete="off" />
-              </label>
-              <small id="recogChannelHint" class="field-hint">未设置：识别沿用主通道模型。</small>
-            </div>
+            <!-- 识别专用接入按用户意见挪入「③ 高级设置 · 速度与兼容」：多数老师用不到第二条通道 -->
             </div>
           </details>
 
@@ -1029,6 +1014,22 @@
               <span><span class="label-with-tip">自建模型兼容模式（逐区域单图抄录） <span class="info-tip" tabindex="0" role="note" data-tip="给自建 / 小参数视觉模型准备的兼容路径，默认关闭。开启后仅在「答题区域」模式下生效：每圈一块区域就单独请求一次、一次只发 1 张图，并且不要求模型返回 JSON，只要它把学生手写的字抄成纯文本，题号归位仍按你的圈定标注走。适合那种单图认字没问题、但一次发多张图就会把区域序号搞混的模型。代价是请求次数变多、耗时变长，可用上方「并发数」加速；本地 OCR 引擎不受此项影响。"></span></span></span>
             </label>
             <small id="recogCompatHint" class="field-hint">关闭：按常规方式识别（一批最多 8 张区域图，要求模型返回 JSON）。若你的自建模型出现「只识别出一个区域」「区域内容串到别的题」，开启此项再试。</small>
+            <div class="recog-channel" id="recogChannel">
+              <div class="recog-channel-head"><span class="label-with-tip">识别专用接入（可选） <span class="info-tip" tabindex="0" role="note" data-tip="只作用于「文字识别 / 抄录」这一步，可用另一家厂商的接口与模型；判分、扣分、助手仍用主模型。三项全部留空则识别沿用主通道。单次调用模式下无法单独换模型。点「测试连接」会同时检测两条通道。"></span></span></div>
+              <label class="field">
+                <span>识别接口地址 Base URL（留空沿用主通道）</span>
+                <input type="text" id="cfgRecogBaseUrl" placeholder="留空＝用上方主接口" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span>识别 API Key（留空沿用主通道）</span>
+                <input type="password" id="cfgRecogApiKey" placeholder="留空＝用上方 Key" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field">
+                <span>识别模型名称（留空沿用主模型）</span>
+                <input type="text" id="cfgRecogModel" placeholder="例如用于 OCR 更强的视觉模型" autocomplete="off" />
+              </label>
+              <small id="recogChannelHint" class="field-hint">未设置：识别沿用主通道模型。</small>
+            </div>
             <h5 class="adv-h">按题指定接入</h5>
             <details class="set-group sub" id="qchFold" data-fold="qch">
               <summary>

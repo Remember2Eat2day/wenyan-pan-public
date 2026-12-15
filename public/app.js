@@ -2446,6 +2446,9 @@ function advCustomCount(c) {
   if (Number(c.maxRetries) !== Number(d.maxRetries ?? 2)) n++;
   if (Number(c.concurrency) !== Number(d.concurrency ?? 2)) n++;
   if (c.recogCompat) n++;
+  // 识别专用接入（2.8.x 起也在高级卡）：任一字段有值即算自定义
+  const rc = c.recognition || {};
+  if (String(rc.baseUrl || '').trim() || String(rc.model || '').trim() || String(rc.apiKey || '').trim()) n++;
   return n;
 }
 function settingsGroupSummaries() {
