@@ -187,6 +187,7 @@ function buildRegionOcrMessages({ questions, regions, globalNotes = '', identity
     '2) 写在正文左/右侧空白处的字，通常与它要补的那一行上下对齐——先按对齐找候选行，再选读起来通顺的位置插入；',
     '3) 画了插入号的以号为准，插到符号所指的位置；',
     '4) 位置实在无法确定的，插到最可能那句的末尾并写【旁批?】标记；绝不允许把这段字丢掉、不允许统一挪到整段最后，更不允许补写画面里没有的字。',
+    '5) 拿不准放哪的小字**不要只写在 note 里**——放进该区域的 edits 数组交给系统缝合：anchor 逐字抄它旁边（或插入号指向处）的正文原词（3~8 个字，必须是 answer 里原样存在的片段），insert 逐字抄小字内容，where 填 before 或 after。',
     '',
     '【题目清单（题号必须原样使用）】',
     qlist || '（没有题目）',
@@ -195,7 +196,8 @@ function buildRegionOcrMessages({ questions, regions, globalNotes = '', identity
     '{',
     '  "sheet": { "grade": "", "class_name": "", "student_name": "" },',
     '  "results": [',
-    '    { "region": 1, "qid": "题号", "answer": "该区域内的学生作答原文", "confidence": 0.00, "note": "" }',
+    '    { "region": 1, "qid": "题号", "answer": "该区域内的学生作答原文", "confidence": 0.00, "note": "",',
+    '      "edits": [ { "anchor": "正文原词", "insert": "补写的小字", "where": "after" } ] }',
     '  ]',
     '}',
     '',
@@ -205,7 +207,8 @@ function buildRegionOcrMessages({ questions, regions, globalNotes = '', identity
     '- qid：该区域所属题号，照抄给定值；',
     '- answer：只抄录学生实际写下的内容，未作答填空字符串；',
     '- confidence：0~1，表示你对「看清且抄录准确」的把握，看不清填 0；',
-    '- note：仅在有异常（模糊、涂改、无法辨认、跨题）时填写，没有则留空。',
+    '- note：仅在有异常（模糊、涂改、无法辨认、跨题）时填写，没有则留空；',
+    '- edits：正文里放不下的补写小字逐条列出（没有就留空数组）；anchor 必须是 answer 中逐字存在的片段。',
     JSON_ONLY_REMINDER
   ].join('\n');
 

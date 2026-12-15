@@ -3591,6 +3591,24 @@ t('人工判分：判分方式即开关，题不进载荷，人工阅卷窗口�
   assert.ok(css.indexOf('.qmark-ai') < 0, '已废弃的 .qmark-ai 样式应删除');
 });
 
+/* ---------------- 旁批第二档 + 全部重新阅卷（2.7.x） ---------------- */
+console.log('\n[旁批缝合接线 / 全部重新阅卷]');
+t('edits 从模型解析透传到缝合，缝合在归位前统一执行', () => {
+  const pl2 = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
+  assert.ok(pl2.includes('edits: Array.isArray(r.edits) ? r.edits.slice(0, 8) : []'), 'ocrRegions 解析需透传 edits');
+  assert.ok(pl2.includes('applyRegionEdits(regResults, pushLog);\n      const merged = mergeRegionResults'),
+    '缝合必须在 mergeRegionResults 之前');
+  assert.ok(pl2.includes('applyRegionEdits,'), '导出供单测');
+});
+t('全部重新阅卷：判完也显示按钮，清空后自动开跑', () => {
+  assert.ok(js.includes('const hasDone = stage === \'idle\' && buildAllGroups().some((g) => isGroupDone(g));'),
+    '有已判卷即显示「重新开始阅卷」（不再只认暂停进度）');
+  assert.ok(js.includes('restart.hidden = (!prog.has && !hasDone)'), '显示条件并上新口径');
+  const rs = js.slice(js.indexOf('function restartGrading()'), js.indexOf('function toggleGrading()'));
+  assert.ok(rs.includes('recordRevision(g,\'重新开始阅卷\')') && rs.includes('runGrading();'),
+    '先留痕清空、随后自动开始重判');
+});
+
 /* ---------------- 增补与旁批识别（2.6.x） ---------------- */
 console.log('\n[增补与旁批]');
 t('抄录提示词含增补/旁批归位规则，裁图带左右旁批条带', () => {

@@ -14065,7 +14065,10 @@ function renderRunButton() {
   btn.disabled = stage === 'stopping';
   btn.setAttribute('aria-busy', view.busy);
   const restart = $('#btnRestartGrading');
-  if (restart) restart.hidden = !prog.has || (stage !== 'idle' && stage !== 'stopping');
+  // 2.7.x 全部重新阅卷：判完时 runResume 已清、prog.has=false，按钮以前会藏——
+  // 「全部完成」的 toast 却让用户去点这颗不存在的按钮。现在只要有空闲且有已判卷就显示。
+  const hasDone = stage === 'idle' && buildAllGroups().some((g) => isGroupDone(g));
+  if (restart) restart.hidden = (!prog.has && !hasDone) || (stage !== 'idle' && stage !== 'stopping');
 }
 
 /** 统一复位阅卷运行时状态，所有结束路径都走这里。 */
@@ -14114,6 +14117,8 @@ function restartGrading() {
   renderRunButton();
   renderSheetList();
   renderScores();
+  // 2.7.x：清空即开跑，不用再手点一次「开始阅卷」（旧分已 recordRevision 留痕，回评可还原）
+  runGrading();
 }
 
 /** 单按钮切换（1.1.0）：空闲时开始或继续，进行中时暂停。 */

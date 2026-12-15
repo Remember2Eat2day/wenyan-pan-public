@@ -134,6 +134,42 @@ function mergeAnswers(a, b) {
   return parts.join('\n');
 }
 
+/**
+ * 2.7.x 旁批程序缝合（第二档）：模型把拿不准归位的小字放进 edits
+ * （anchor=旁边正文原词，insert=小字原文，where=before/after），这里做
+ * 确定性合并——anchor 在 answer 中逐字命中且唯一才插入；空/未命中/多处命中
+ * 一律句尾追加【旁批?原文】并记 note。铁律：insert 内容绝不丢弃。
+ */
+function applyRegionEdits(regResults, logger = () => {}) {
+  let applied = 0, flagged = 0;
+  (regResults || []).forEach((r) => {
+    if (!r || !Array.isArray(r.edits) || !r.edits.length) return;
+    r.edits.forEach((e) => {
+      const ins = String((e && e.insert) || '').trim();
+      if (!ins) return;
+      const anchor = String((e && e.anchor) || '').trim();
+      const text = String(r.answer || '');
+      let pos = -1;
+      if (anchor && text.includes(anchor)) {
+        const first = text.indexOf(anchor);
+        if (text.indexOf(anchor, first + 1) < 0) pos = e.where === 'before' ? first : first + anchor.length;
+      }
+      if (pos >= 0) {
+        r.answer = text.slice(0, pos) + ins + text.slice(pos);
+        applied++;
+      } else {
+        r.answer = (text ? text + ' ' : '') + '【旁批?' + ins + '】';
+        r.note = [r.note, '旁批未能归位'].filter(Boolean).join('，');
+        flagged++;
+      }
+    });
+    r.edits = [];
+  });
+  if (applied || flagged) logger('增补归位：程序缝合 ' + applied + ' 条旁批'
+    + (flagged ? '，' + flagged + ' 条位置存疑已标【旁批?】' : ''));
+  return { applied, flagged };
+}
+
 /** 合并两次出现的同一道题（通常是答题区跨页或跨栏被切开）。 */
 function mergeDuplicateItems(items) {
   const map = new Map();
@@ -678,6 +714,8 @@ async function ocrRegions({ joint, regions, channel, questions, globalNotes = ''
               answer,
               confidence: clampConfidence(r.confidence),
               note: r.note ? String(r.note).slice(0, 300) : '',
+              // 2.7.x 第二档：模型交出的旁批编辑事件必须随结果透传，缝合在归位前统一做
+              edits: Array.isArray(r.edits) ? r.edits.slice(0, 8) : [],
               raw: batchRaw
             });
           });
@@ -1283,7 +1321,7 @@ async function analyzeSheet(params) {
   try {
     if (channel.passMode === 'single') pushLog('单次调用模式，主模型负责判分，按题指定接入不生效。多图超限、兼容识别、图形题或未返回判分时分步处理');
     const jointTargets=questions.filter(q=>q.type==='ai' && regions.some(r=>normalizeQid(r.qid)===normalizeQid(q.id)));
-    const joint = channel.passMode==='single' && jointTargets.length && !jointTargets.some(q=>q.visual) &&
+  const joint = channel.passMode==='single' && jointTargets.length && !jointTargets.some(q=>q.visual) &&
       regions.length<=8 && !channel.recogCompat && channel.recognitionEngine!=='local' ?
       {grades:[], text: '完成抄录后按以下规则基于各区域对应原文独立判分。'+
         buildAiGradingMessages({items:jointTargets.map(question=>({question,answer:'见本题区域',confidence:1})),
@@ -1393,6 +1431,7 @@ async function analyzeSheet(params) {
         const err=base.regionErrors?.[0];
         throw Object.assign(new Error(err?.message||'本卷区域均未识别成功'),{code:err?.code||'OCR_FAILED'});
       }
+      applyRegionEdits(regResults, pushLog);
       const merged = mergeRegionResults(regResults, regions, questions);
       parsed = { sheet: identity || {}, items: merged.items };
       segUnassigned = segUnassigned.concat(merged.unassigned || []);
@@ -1688,6 +1727,7 @@ async function analyzeSheet(params) {
 
 module.exports = {
   analyzeSheet,
+  applyRegionEdits,
   collectVisualImages,
   recognitionChannel,
   parseQuestionChannelRules,
