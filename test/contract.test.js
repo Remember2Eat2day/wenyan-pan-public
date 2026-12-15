@@ -3896,6 +3896,23 @@ t('已阅=客观+主观齐；只出一边是「半阅」徽标', () => {
   assert.ok(igd.includes("f.status === 'done' && f.result"), 'isGroupDone 保持主观结果口径（续跑不受影响）');
 });
 
+/* ---------------- 题号跨栏裸小问与阅读顺序（2.4.x） ---------------- */
+console.log('\n[题号跨栏归并]');
+t('裸小问必回提示词、分值连写剥离、排序按钮与来源标注', () => {
+  const prompts = fs.readFileSync(path.join(ROOT, 'src', 'prompts.js'), 'utf8');
+  assert.ok(prompts.includes('裸小问必回'), '提示词需明确要求裸小问原样输出');
+  assert.ok(prompts.includes('不要跳过'), '提示词需禁止跳过裸小问');
+  const qd = fs.readFileSync(path.join(ROOT, 'src', 'qid-detect.js'), 'utf8');
+  assert.ok(qd.includes('stripScoreTail'), '服务端需剥「（2）（7分）」分值连写尾');
+  const qc = fs.readFileSync(path.join(ROOT, 'public', 'qid-context.js'), 'utf8');
+  assert.ok(qc.includes('stripScoreTail'), '前端解析同步剥离');
+  assert.ok(qc.includes('继承 \' + base + \'（区域 '), '继承需标注来源区域');
+  assert.ok(html.includes('id="btnQidSortRegions"'), '弹窗需有「按位置排序」按钮');
+  assert.ok(js.includes('function qidReadingOrder'), '排序函数：页码→分栏聚类→纵向');
+  assert.ok(js.includes('function qidRegionsInReadingOrder'), '乱序检测（识别前软提示）');
+  assert.ok(js.includes("btnQidSort.addEventListener('click'"), '按钮绑定');
+});
+
 /* ---------------- 名册库与模糊匹配（2.3.0） ---------------- */
 console.log('\n[名册库 / 疑似建议 / 二级窗毛玻璃]');
 t('名册库：独立存储键、增删改切换、快照迁移、按钮痕迹', () => {

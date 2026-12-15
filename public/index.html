@@ -1695,7 +1695,7 @@
 <!-- 识别题号对话框：在预览图上手动框选题号区域 -->
 <div class="modal" id="qidDetectModal" hidden>
   <div class="modal-card qid-detect-card">
-    <h3>识别题号并生成题目 <span class="info-tip" tabindex="0" role="note" data-tip="按选择顺序逐框识别。每框覆盖一组题号；若只有（1）（2）这类裸小问，请在下方补对应大题号。"></span></h3>
+    <h3>识别题号并生成题目 <span class="info-tip" tabindex="0" role="note" data-tip="按选择顺序逐框识别，跨页框选后可点「按位置排序」一键排成卷面阅读顺序。每框覆盖一组题号；若只有（1）（2）这类裸小问，会自动继承上一个明确大题号（结果里标注来源），也可在下方补对应大题号。"></span></h3>
     <div class="qid-detect-body">
       <div class="qid-detect-canvas">
         <!-- 多页卡的页签条（2.2.2）：切页不换任务，只换底图；已框区域按页保留。单页自动隐藏。 -->
@@ -1712,6 +1712,7 @@
         <div class="qid-region-bar">
           <span class="muted" id="qidRegionCount">尚未框选区域</span>
           <span class="wy-step-badge" id="qidStepBadge" hidden role="status" aria-live="polite"></span>
+          <button class="link-btn" id="btnQidSortRegions" title="把框选区域按「页码 → 分栏 → 从上到下」重排为卷面阅读顺序；跨页或乱序框选后点一下，裸小问就能接对大题号">按位置排序</button>
           <button class="link-btn" id="btnQidClearRegions">清空区域</button>
         </div>
         <div class="qid-region-list" id="qidRegionList"></div>

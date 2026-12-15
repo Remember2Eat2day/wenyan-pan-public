@@ -40,6 +40,7 @@ t('同一大题内的裸小问继承最近明确题号', () => {
   assert.deepStrictEqual(out.map((x) => x.raw), ['16（1）', '16（2）', '16（3）']);
   assert.deepStrictEqual(out.map((x) => x.sub), ['1', '2', '3']);
   assert.ok(out[1].baseSource.indexOf('继承') >= 0);
+  assert.strictEqual(out[1].baseSrcRegion, 1, '继承来源区域号需可追溯');
 });
 
 t('遇到下一道明确题号后切换当前大题', () => {

@@ -11716,8 +11716,47 @@ function renderQidDetectResults(list, note) {
 }
 
 /** 按区域顺序串行识别；裸小问由上下文模块按「区域顺序 + 最近明确题号」归并，最终分值留给用户在确认列决定。 */
+/* ---------------- 题号区域阅读顺序（2.4.x） ----------------
+ * 归并继承链按 regions 数组顺序走，而老师跨页/分栏框选时数组顺序=落笔顺序，
+ * 未必=卷面顺序。排序口径：页码升序 → 页内按横向中心聚类分栏（间隙>22% 判为
+ * 换栏，双栏卡左右不交错）→ 栏内按 y、再 x。仅重排数组，不动任何识别数据。
+ */
+function qidReadingOrder(regions) {
+  const byPage = new Map();
+  (regions || []).forEach((r) => {
+    const p = Number(r.page) || 1;
+    if (!byPage.has(p)) byPage.set(p, []);
+    byPage.get(p).push(r);
+  });
+  const out = [];
+  [...byPage.keys()].sort((a, b) => a - b).forEach((p) => {
+    const list = byPage.get(p);
+    const centers = list.map((r) => (r.rect.x + r.rect.w / 2)).sort((a, b) => a - b);
+    const bounds = [];
+    for (let i = 1; i < centers.length; i++) if (centers[i] - centers[i - 1] > 0.22) bounds.push((centers[i - 1] + centers[i]) / 2);
+    const colOf = (x) => bounds.filter((b) => x > b).length;
+    list.sort((a, b) => {
+      const ca = colOf(a.rect.x + a.rect.w / 2);
+      const cb = colOf(b.rect.x + b.rect.w / 2);
+      if (ca !== cb) return ca - cb;
+      return (a.rect.y - b.rect.y) || (a.rect.x - b.rect.x);
+    });
+    out.push(...list);
+  });
+  return out;
+}
+
+function qidRegionsInReadingOrder(regions) {
+  const sorted = qidReadingOrder(regions);
+  return sorted.every((r, i) => r === regions[i]);
+}
+
 async function runQidDetect() {
   if (qidDetectState.busy) return;
+  // 归并顺序=框选顺序：乱序框选时裸小问可能接错大题号，提示先排序（不强制）
+  if (qidDetectState.regions.length > 1 && !qidRegionsInReadingOrder(qidDetectState.regions)) {
+    qidSetNotice('区域框选顺序与卷面阅读顺序不一致，裸小问可能接错大题号；可先点「按位置排序」再识别。已按当前顺序继续。', 'warn', 9000);
+  }
   const f = qidDetectState.file;
   if (!f) { qidSetNotice('底图已失效，请重新打开识别题号', 'err'); return; }
 
@@ -16828,6 +16867,21 @@ function bindEvents() {
     renderQidRegionList();
     renderQidCropRect();
     qidSetNotice('已清空全部框选区域，可重新按顺序框选。', '');
+  });
+  // 按位置排序（2.4.x）：跨页/乱序框选后一键排成卷面阅读顺序
+  const btnQidSort = $('#btnQidSortRegions');
+  if (btnQidSort) btnQidSort.addEventListener('click', () => {
+    if (qidDetectState.busy) return;
+    const rs = qidDetectState.regions;
+    if (rs.length < 2) { qidSetNotice('至少框选两个区域才需要排序。', ''); return; }
+    const sorted = qidReadingOrder(rs);
+    const changed = sorted.some((r, i) => r !== rs[i]);
+    qidDetectState.regions = sorted;
+    renderQidRegionList();
+    renderQidCropRect();
+    qidSetNotice(changed
+      ? '已按「页码 → 分栏 → 从上到下」重排 ' + sorted.length + ' 个区域，识别将按此顺序归并裸小问。'
+      : '区域已经是卷面阅读顺序，无需调整。', changed ? 'ok' : '');
   });
   $('#btnQidDetectRun').addEventListener('click', runQidDetect);
   $('#btnQidAdd').addEventListener('click', () => addQidDetectRow('', '待填写'));

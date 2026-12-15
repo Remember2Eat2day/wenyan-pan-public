@@ -93,10 +93,11 @@
     const entries = [];
     const seen = new Set();
     let currentBase = '';
+    let currentBaseSrc = 0;
 
     regionResults.forEach((region, regionIndex) => {
       const hint = normalizeBase(region && region.baseHint);
-      if (hint) currentBase = hint;
+      if (hint) { currentBase = hint; currentBaseSrc = regionIndex + 1; }
       const qids = Array.isArray(region && region.qids) ? region.qids : [];
 
       qids.forEach((item) => {
@@ -108,6 +109,7 @@
         let base = p.base;
         let sub = p.sub;
         let baseSource = p.bareSub ? '' : '识别题号';
+        let baseSrcRegion = regionIndex + 1;
         let conflict = '';
 
         if (p.bareSub) {
@@ -126,12 +128,15 @@
             return;
           }
           base = currentBase;
-          baseSource = hint && currentBase === hint ? '区域指定 ' + base : '继承 ' + base;
+          baseSrcRegion = currentBaseSrc;
+          baseSource = hint && currentBase === hint ? '区域指定 ' + base : '继承 ' + base + '（区域 ' + currentBaseSrc + '）';
         } else {
           if (hint && p.base !== hint) {
             conflict = '区域指定 ' + hint + '，但识别到 ' + displayQid(p.base, p.sub);
           }
           currentBase = p.base;
+          currentBaseSrc = regionIndex + 1;
+          baseSrcRegion = regionIndex + 1;
         }
 
         const display = displayQid(base, sub);
@@ -146,6 +151,7 @@
           score: item && typeof item === 'object' ? item.score : null,
           source: regionIndex + 1,
           baseSource,
+          baseSrcRegion,
           pending: false,
           isParent: false,
           conflict
