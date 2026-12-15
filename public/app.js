@@ -35,7 +35,7 @@ const state = {
   accent: 'jade',    // 主题色：预设 key 或 #RRGGBB 自定义色，另支持 'auto'（跟随壁纸）
   // 桌布壁纸：img=压缩后的 JPEG dataURL；dim=压暗百分比 0–60；prevAccent=进入「跟随壁纸」前
   // 的手动色（移壁纸时回退用）；auto=最近一次从壁纸取到的主题色。全部本地存储，不进任务归档。
-  wallpaper: { img: '', dim: 28, prevAccent: '', auto: '' },
+  wallpaper: { img: '', dim: 28, blur: 0, prevAccent: '', auto: '' },
   channel: {
     channel: 'demo',
     baseUrl: 'https://api.openai.com/v1',
@@ -47,7 +47,7 @@ const state = {
     extraBody: '',
     temperature: 0,
     maxTokens: 2048,
-    timeoutMs: 60000,
+    timeoutMs: 120000,
     maxRetries: 2,
     concurrency: 2,
     passMode: 'two-pass',
@@ -1625,20 +1625,27 @@ function applyWallpaper() {
   const dim = $('#wallDim');
   if (dim) dim.hidden = !has;
   document.body.style.setProperty('--wall-dim', String(Math.max(0, Math.min(0.6, (Number(wp && wp.dim) || (wp && wp.dim === 0 ? 0 : 28)) / 100))));
+  // 2.4.0：壁纸模糊滑条（0–40px，默认 0）；#wallpaper 已向四周扩边，模糊不会露出透边毛刺
+  const blur = Math.max(0, Math.min(40, Math.round(Number(wp && wp.blur) || 0)));
+  document.body.style.setProperty('--wall-blur', blur + 'px');
   const st = $('#wallState');
-  if (st) st.textContent = has ? '已设置 · ' + wp.dim + '% 压暗' : '未设置';
+  if (st) st.textContent = has ? '已设置 · ' + wp.dim + '% 压暗 · ' + blur + 'px 模糊' : '未设置';
   const rm = $('#btnWallpaperRemove');
   if (rm) rm.hidden = !has;
   const rg = $('#cfgWallDim');
   if (rg && Number(rg.value) !== Number(wp.dim)) rg.value = String(wp.dim);
   const lbl = $('#wallDimVal');
   if (lbl) lbl.textContent = wp.dim + '%';
+  const bg = $('#cfgWallBlur');
+  if (bg && Number(bg.value) !== blur) bg.value = String(blur);
+  const blbl = $('#wallBlurVal');
+  if (blbl) blbl.textContent = blur + 'px';
 }
 
 function saveWallpaper() {
   try {
     localStorage.setItem(WALL_KEY, JSON.stringify({
-      img: state.wallpaper.img, dim: state.wallpaper.dim,
+      img: state.wallpaper.img, dim: state.wallpaper.dim, blur: state.wallpaper.blur,
       prevAccent: state.wallpaper.prevAccent, auto: state.wallpaper.auto
     }));
   } catch (e) { /* 写满只影响壁纸自身，下次进页面回到上一次保存的状态 */ }
@@ -1651,6 +1658,8 @@ function loadWallpaper() {
     const img = String(raw.img || '');
     state.wallpaper.img = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) && img.length <= WALL_MAX_CHARS ? img : '';
     state.wallpaper.dim = Math.max(0, Math.min(60, Math.round(raw.dim === 0 ? 0 : (Number(raw.dim) || 28))));
+    // 2.4.0 壁纸模糊：0–40px，默认 0（老用户观感零变化）
+    state.wallpaper.blur = Math.max(0, Math.min(40, Math.round(Number(raw.blur) || 0)));
     state.wallpaper.prevAccent = String(raw.prevAccent || '').slice(0, 24);
     state.wallpaper.auto = /^#[0-9a-f]{6}$/i.test(String(raw.auto || '')) ? String(raw.auto) : '';
   }
@@ -1943,7 +1952,7 @@ function fillChannelForm() {
 const CHANNEL_PROFILE_DEFAULTS = {
   channel: 'custom', baseUrl: 'https://api.openai.com/v1', apiKey: '', model: '', endpoint: '',
   authType: 'bearer', extraHeaders: '', extraBody: '', temperature: 0, maxTokens: 2048,
-  timeoutMs: 60000, maxRetries: 2, concurrency: 2, passMode: 'two-pass',
+  timeoutMs: 120000, maxRetries: 2, concurrency: 2, passMode: 'two-pass',
   recognitionEngine: 'cloud', recogCompat: false, rememberKey: false
 };
 function makeChannelProfileId() {
@@ -11083,6 +11092,19 @@ function renderSheetList() {
       runGrading(g.id);
     });
     tools.appendChild(reBtn);
+    // 仅补判分（2.4.0）：有上一轮抄录才出现；只重发判分，不重烧视觉 token
+    const prevRes = g.files.map((f) => f.result).find((r) => r && Array.isArray(r.items) && r.items.length);
+    if (prevRes) {
+      const gb = el('button', 'link-btn sheet-link sheet-gradeonly', '补判分');
+      gb.title = '仅重发判分：沿用上一轮抄录的作答原文，不再调用视觉识别；适合判分超时或失败的卷';
+      gb.disabled = (state.runStage || 'idle') !== 'idle';
+      gb.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if ((state.runStage || 'idle') !== 'idle') { toast('正在阅卷中，请等待结束或停止后再补判', 'warn'); return; }
+        runGrading(g.id, { gradeOnly: true });
+      });
+      tools.appendChild(gb);
+    }
     meta.appendChild(tools);
 
     item.appendChild(meta);
@@ -11095,6 +11117,18 @@ function renderSheetList() {
   renderSourceWarnings();
   renderIntakeGallery();
   renderPdfPageModeAvailability();
+  syncGradeOnlyButton();
+}
+
+/** 「仅补判分」工具条按钮：阅卷空闲且有候选才出现，带份数（2.4.0）。 */
+function syncGradeOnlyButton() {
+  const btn = $('#btnGradeOnly');
+  if (!btn) return;
+  const idle = (state.runStage || 'idle') === 'idle';
+  const n = idle ? gradeOnlyCandidates().length : 0;
+  btn.hidden = n === 0;
+  btn.disabled = !idle;
+  if (n) btn.textContent = '仅补判分（' + n + ' 份）';
 }
 
 function activeFile() {
@@ -14221,8 +14255,38 @@ function gradingSnapshot(opts) {
   };
 }
 
-async function runGrading(onlyGroupId) {
+/** 仅补判分候选（2.4.0）：有上一轮抄录、且 AI 题存在没判出分的卷；锁定卷排除。 */
+function gradeOnlyCandidates() {
+  const qs = (state.grading.questions || []).filter((q) => normalizeQuestionType(q.type) === 'ai');
+  if (!qs.length) return [];
+  return buildAllGroups().filter((g) => {
+    if (g.files[0] && g.files[0].locked) return false;
+    const pr = (g.files || []).map((f) => f.result).find((r) => r && Array.isArray(r.items) && r.items.length);
+    if (!pr) return false;
+    return qs.some((q) => {
+      const it = pr.items.find((i) => normalizeQid(i.qid) === normalizeQid(q.id));
+      return it && !it.missing && !it.failed && (it.aiScore === null || it.aiScore === undefined);
+    });
+  });
+}
+
+/** 把上一轮抄录字段挂进 sheet 负载（服务端 analyzeSheet 见 reuseItems 即跳过识别段）。 */
+function attachReuseFields(sheet, prevResult) {
+  if (!prevResult) return sheet;
+  sheet.reuseItems = JSON.parse(JSON.stringify(prevResult.items || []));
+  sheet.reuseSheet = {
+    student_id: prevResult.studentId || '', student_name: prevResult.studentName || '',
+    grade: prevResult.grade || '', class_name: prevResult.className || '', quality: prevResult.quality || null
+  };
+  sheet.reuseRaw = String(prevResult.raw || '');
+  sheet.reuseRegionResults = JSON.parse(JSON.stringify(prevResult.regionResults || []));
+  sheet.reuseUnassigned = JSON.parse(JSON.stringify(prevResult.unassigned || []));
+  return sheet;
+}
+
+async function runGrading(onlyGroupId, opts) {
   if (state.runStage !== 'idle') return;
+  const gradeOnly = !!(opts && opts.gradeOnly);
   readChannelForm();
   saveSettings();
   // 接口就绪检查：没配好接口时不开始阅卷，更不能把“跑完”当完成。
@@ -14248,6 +14312,14 @@ async function runGrading(onlyGroupId) {
   }
   state.runChannel = state.channel.channel;
   const single = !!onlyGroupId;
+  // 补判分复用快照：必须在任何清空之前抓取上一轮 result
+  const prevByGroup = new Map();
+  if (gradeOnly) {
+    buildAllGroups().forEach((g) => {
+      const pr = (g.files || []).map((f) => f.result).find((r) => r && Array.isArray(r.items) && r.items.length);
+      if (pr) prevByGroup.set(g.id, pr);
+    });
+  }
   if (single && buildAllGroups().some(g=>g.files[0].locked && (g.id===onlyGroupId||g.files.some(f=>f.id===onlyGroupId)))) {
     toast('此卷已锁定，请先在复核与抽检中解锁','warn');return;
   }
@@ -14267,6 +14339,18 @@ async function runGrading(onlyGroupId) {
   if (single) {
     plannedGroups = plannedGroups.filter((g) => g.id === onlyGroupId || g.files.some((f) => f.id === onlyGroupId));
     if (!plannedGroups.length) { resetRunState(); $('#btnTestModel').disabled = false; toast('该答题卡不存在或已移除', 'err'); return; }
+    if (gradeOnly && !prevByGroup.has(plannedGroups[0].id)) {
+      resetRunState(); $('#btnTestModel').disabled = false;
+      toast('这份还没有可复用的上一轮抄录，请用「重新阅卷」整卷重跑', 'warn', 6000);
+      return;
+    }
+  } else if (gradeOnly) {
+    plannedGroups = gradeOnlyCandidates();
+    if (!plannedGroups.length) {
+      resetRunState(); $('#btnTestModel').disabled = false;
+      toast('没有需要补判分的答卷：判分都齐，或还没有可复用的抄录', 'ok', 6000);
+      return;
+    }
   } else {
     // 续跑（1.1.0）：以当前 files 为准重建队列，已完成的不再重判。
     const allGroups = plannedGroups.filter(g=>!g.files[0].locked || isGroupDone(g));
@@ -14301,17 +14385,19 @@ async function runGrading(onlyGroupId) {
       return;
     }
   }
-  const totalGroupCount = state.runResume ? state.runResume.plan.length : plannedGroups.length;
+  const totalGroupCount = (state.runResume && !single && !gradeOnly) ? state.runResume.plan.length : plannedGroups.length;
   state.runProgress = { done: resumeDone, total: single ? plannedGroups.length : totalGroupCount };
   setRunProgress(state.runProgress.done, state.runProgress.total, {
-    title: single ? '正在重新阅卷' : '正在准备阅卷',
+    title: gradeOnly ? '正在准备补判分' : (single ? '正在重新阅卷' : '正在准备阅卷'),
     detail: '已完成 ' + state.runProgress.done + ' / ' + state.runProgress.total + ' 份答题卡'
   });
   // 在任何 PDF 物化之前保留旧成绩：准备失败或取消也不能弄丢原分。
-  const prevResults = single ? plannedGroups[0].files.map((f) => ({ f, result: f.result, status: f.status, logs: f.logs })) : null;
+  const prevResults = (single || gradeOnly)
+    ? plannedGroups.flatMap((g) => g.files.map((f) => ({ f, result: f.result, status: f.status, logs: f.logs })))
+    : null;
   const stopBeforeSubmit = () => {
-    if (!single && state.runResume) state.runResume.status = 'paused';
-    if (single) prevResults.forEach((s) => { s.f.result = s.result; s.f.status = s.status; s.f.logs = s.logs || []; });
+    if (!single && !gradeOnly && state.runResume) state.runResume.status = 'paused';
+    if (single || gradeOnly) prevResults.forEach((s) => { s.f.result = s.result; s.f.status = s.status; s.f.logs = s.logs || []; });
     resetRunState();
     $('#btnTestModel').disabled = false;
     setNotice('已暂停阅卷，尚未提交模型。点「继续阅卷」接着判。', 'warn', 'run');
@@ -14358,7 +14444,7 @@ async function runGrading(onlyGroupId) {
   const regionPayloads = new Map();
   const preflightWarnings = [];
   try {
-    const initialIds = single ? [onlyGroupId] : (batches[0] || []).map((s) => s._groupId);
+  const initialIds = (single || gradeOnly) ? plannedGroups.map((g) => g.id) : (batches[0] || []).map((s) => s._groupId);
     groups = await materializeGradingGroups(initialIds, single, controller);
     if (controller.signal.aborted) { stopBeforeSubmit(); return; }
     const wanted = new Set(initialIds);
@@ -14374,14 +14460,24 @@ async function runGrading(onlyGroupId) {
     if (warning) preflightWarnings.push(warning);
   } catch (e) {
     if (controller.signal.aborted || (e && e.name === 'AbortError')) { stopBeforeSubmit(); return; }
-    if (single) prevResults.forEach((s) => { s.f.result = s.result; s.f.status = s.status; s.f.logs = s.logs || []; });
-    resetRunState();
-    $('#btnTestModel').disabled = false;
-    logUiError('答题卡准备', e);
-    setNotice('答题卡准备失败。请检查原图是否完整、归档目录是否可访问，再点「继续阅卷」重试；原有成绩不会被清空。', 'err', 'run');
-    toast('答题卡准备失败，原有成绩仍保留。请按上方说明检查后重试。', 'err', 7000);
-    renderSheetList();
-    return;
+    if (gradeOnly && Array.isArray(groups) && groups.some((g) => regionPayloads.has(g.id))) {
+      // 2.4.0：补判分容忍原图缺失——裁不出图的份跳过（复用分支不依赖重烧识别），
+      // 只提交裁得出图的份；一份都裁不出才走失败路径。
+      const lost = groups.filter((g) => !regionPayloads.has(g.id)).map((g) => g.name);
+      groups = groups.filter((g) => regionPayloads.has(g.id));
+      plannedGroups = groups;
+      toast('原图缺失，本轮跳过 ' + lost.length + ' 份（其余照常补判）：' + lost.slice(0, 3).join('、')
+        + (lost.length > 3 ? ' 等' : ''), 'warn', 8000);
+    } else {
+      if (single || gradeOnly) prevResults.forEach((s) => { s.f.result = s.result; s.f.status = s.status; s.f.logs = s.logs || []; });
+      resetRunState();
+      $('#btnTestModel').disabled = false;
+      logUiError('答题卡准备', e);
+      setNotice('答题卡准备失败。请检查原图是否完整、归档目录是否可访问，再点「继续阅卷」重试；原有成绩不会被清空。', 'err', 'run');
+      toast('答题卡准备失败，原有成绩仍保留。请按上方说明检查后重试。', 'err', 7000);
+      renderSheetList();
+      return;
+    }
   }
   if (!groups.length) { resetRunState(); $('#btnTestModel').disabled = false; toast('请先导入可解码的答题卡图片', 'err'); return; }
   // 续跑（1.1.0）：只清待判组，已完成的组及其 result 引用保持不动。
@@ -14426,8 +14522,9 @@ async function runGrading(onlyGroupId) {
     detail: resumeDone ? '已完成 ' + resumeDone + ' / ' + totalGroupCount + ' 份，正在准备剩余答题卡…' : '正在准备答题卡…'
   });
 
-  if (single) {
+  if (single || gradeOnly) {
     const singleSheets = groups.map((g) => makeGradingSheet(g, regionPayloads));
+    if (gradeOnly) singleSheets.forEach((s) => attachReuseFields(s, prevByGroup.get(s._groupId || s.id)));
     const split = splitSheetsIntoBatches(singleSheets);
     batches = split.batches;
     batchCount = Math.max(1, batches.length);
@@ -14471,6 +14568,7 @@ async function runGrading(onlyGroupId) {
       if (warning) toast('第 ' + (i + 1) + ' 批阅卷前提醒：' + warning, 'warn', 6000);
       if (!currentGroups.length) throw new Error('第 ' + (i + 1) + ' 批答题卡均无法加载，请检查原图后重试');
       const sheets = currentGroups.map((g) => makeGradingSheet(g, regionPayloads));
+      if (gradeOnly) sheets.forEach((s) => attachReuseFields(s, prevByGroup.get(s._groupId || s.id)));
       const batchPayload = Object.assign({}, payload, {
         sheets,
         batch: { index: i, count: batchCount, total: totalGroupCount, doneOffset }
@@ -15710,6 +15808,15 @@ function bindEvents() {
     });
     wallDim.addEventListener('change', () => saveWallpaper());
   }
+  // 壁纸模糊（2.4.0）：拖动即时生效、松手落盘，与压暗滑条同交互
+  const wallBlur = $('#cfgWallBlur');
+  if (wallBlur) {
+    wallBlur.addEventListener('input', () => {
+      state.wallpaper.blur = Math.max(0, Math.min(40, Math.round(Number(wallBlur.value) || 0)));
+      applyWallpaper();
+    });
+    wallBlur.addEventListener('change', () => saveWallpaper());
+  }
   bindZoomControls();
   $('#btnQuickEnter').addEventListener('click', () => enterQuickFromEntry());
   const tsbCancel = $('#tsbCancel');
@@ -15756,6 +15863,9 @@ function bindEvents() {
   bindSettingsOverview();
   $('#btnRun').addEventListener('click', toggleGrading);
   $('#btnRestartGrading').addEventListener('click', restartGrading);
+  // 仅补判分（2.4.0）：批量重发判分，沿用上一轮抄录
+  const btnGradeOnly = $('#btnGradeOnly');
+  if (btnGradeOnly) btnGradeOnly.addEventListener('click', () => runGrading(null, { gradeOnly: true }));
   $('#btnCalibration').addEventListener('click', () => openCalibrationModal());
   $('#btnCalibrationClose').addEventListener('click', () => closeCalibrationModal());
   const bq = $('#btnQmarkOpen'); if (bq) bq.addEventListener('click', () => openQmark(''));

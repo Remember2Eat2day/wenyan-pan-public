@@ -1807,15 +1807,18 @@ t('兼容模式前端开关接线：表单读写、监听、说明行', () => {
 
 t('单份答题卡重新阅卷：只处理选中一份、旧成绩失败可恢复、并发互斥', () => {
   // runGrading 参数化：onlyGroupId 过滤 groups，其余逻辑复用
-  const run = js.slice(js.indexOf('async function runGrading(onlyGroupId)'), js.indexOf('function handleSse('));
+  const run = js.slice(js.indexOf('async function runGrading('), js.indexOf('function handleSse('));
   assert.ok(run.indexOf('const single = !!onlyGroupId;') >= 0, '需以 onlyGroupId 判定单份模式');
   assert.ok(run.indexOf('plannedGroups = plannedGroups.filter(') >= 0
     && run.indexOf("g.id === onlyGroupId || g.files.some((f) => f.id === onlyGroupId)") >= 0,
     '单份模式必须在物化之前只保留目标组');
-  assert.ok(run.indexOf('single ? [onlyGroupId]') >= 0, '单份物化范围只能是目标组，不能先加载全部 PDF');
+  // 2.4.0：单份/补判分都只物化目标组（single 先过滤 plannedGroups 再取 id），不得先加载全部 PDF
+  assert.ok(run.indexOf('(single || gradeOnly) ? plannedGroups.map((g) => g.id)') >= 0
+    && run.indexOf("plannedGroups = plannedGroups.filter((g) => g.id === onlyGroupId") >= 0,
+    '单份物化范围只能是目标组，不能先加载全部 PDF');
   assert.ok(run.indexOf("toast('该答题卡不存在或已移除'") >= 0, '目标不存在需报错不空跑');
   // 旧结果保护：请求级失败/中途停止恢复旧成绩；grading 失败（error 结果）不恢复
-  assert.ok(run.indexOf('const prevResults = single ?') >= 0, '单份模式需先记住旧结果');
+  assert.ok(run.indexOf('const prevResults = (single || gradeOnly)') >= 0, '单份/补判模式需先记住旧结果');
   assert.ok(run.indexOf("restorePrevResults(prevResults, 'stopped')") >= 0, '停止路径恢复 stopped 卡旧结果');
   assert.ok(run.indexOf("restorePrevResults(prevResults, 'pending')") >= 0, '请求级失败恢复 pending 卡旧结果');
   const restore = js.slice(js.indexOf('function restorePrevResults('), js.indexOf('async function runGrading('));
@@ -3832,6 +3835,51 @@ t('进入标注/机读页签时底稿跟随当前查看的份', () => {
   assert.ok(js.includes('omr: () => { syncOmrToActiveSheet(); renderOmr(); }'), '机读入口要同步');
   assert.ok(js.includes("state.omr.page = Math.max(1, Math.round(Number(state.omr.page) || 1));"),
     '旧档缺 page 字段要归一，升级行为不变');
+});
+
+/* ---------------- 壁纸模糊 / 仅补判分 / 重叠降级 / 超时默认（2.4.0） ---------------- */
+console.log('\n[2.4.0 壁纸模糊 / 仅补判分]');
+t('壁纸模糊滑条：DOM、扩边裁切、持久化与即时应用', () => {
+  const cssNow = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(html.includes('id="cfgWallBlur"') && html.includes('id="wallBlurVal"'), '模糊滑条与读数 DOM');
+  assert.ok(html.includes('min="0" max="40" step="2" value="0"'), '范围 0–40 默认 0');
+  const wallRule = cssNow.slice(cssNow.indexOf('#wallpaper { z-index: -3'), cssNow.indexOf('#wallDim { z-index: -2'));
+  assert.ok(wallRule.includes('inset: -48px') && wallRule.includes('filter: blur(var(--wall-blur, 0px))'),
+    '壁纸层必须扩边防透边毛刺并接模糊变量');
+  assert.ok(js.includes("state.wallpaper.blur = Math.max(0, Math.min(40"), '装载钳制 0–40');
+  assert.ok(js.includes("blur: state.wallpaper.blur,"), '保存带 blur 字段');
+  assert.ok(js.includes("document.body.style.setProperty('--wall-blur', blur + 'px')"), '应用写 CSS 变量');
+  assert.ok(js.includes("wallBlur.addEventListener('input'") && js.includes("wallBlur.addEventListener('change', () => saveWallpaper())"),
+    '拖动即时生效、松手落盘（与压暗同交互）');
+});
+t('仅补判分：候选判定、负载注入、双入口与门禁', () => {
+  assert.ok(js.includes('function gradeOnlyCandidates()'), '候选函数存在');
+  assert.ok(js.includes("it.aiScore === null || it.aiScore === undefined"), '候选=AI 题缺分');
+  assert.ok(js.includes('g.files[0] && g.files[0].locked') && js.includes('return false'), '锁定卷不进候选');
+  assert.ok(js.includes('function attachReuseFields'), '复用字段装配函数');
+  assert.ok(js.includes('sheet.reuseItems = JSON.parse(JSON.stringify(prevResult.items || []))'), '抄录深拷贝随负载提交');
+  assert.ok(js.includes("runGrading(g.id, { gradeOnly: true })"), '行内补判分入口');
+  assert.ok(js.includes("runGrading(null, { gradeOnly: true })"), '工具条批量入口');
+  assert.ok(html.includes('id="btnGradeOnly" hidden'), '工具条按钮默认隐藏');
+  assert.ok(js.includes('syncGradeOnlyButton();'), '按钮随列表渲染同步份数');
+  const pl2 = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
+  assert.ok(pl2.includes('if (Array.isArray(sheet.reuseItems) && sheet.reuseItems.length)'), '服务端复用分支');
+  assert.ok(pl2.includes("base.recognitionEngine = 'reused'"), '复用轮有独立引擎标记');
+});
+t('画框重叠不再触发复评；贴边等照旧', () => {
+  const pl2 = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
+  assert.ok(pl2.includes("if (flags.some((w) => String(w).indexOf('重叠') < 0)) it.uncertain = true;"),
+    '重叠只留提示不置 uncertain');
+  assert.ok(js.includes("sheet-gradeonly', '补判分'"), '行内按钮类名与文案');
+});
+t('默认超时 60s→120s（预设与兜底一致）', () => {
+  const pre = fs.readFileSync(path.join(ROOT, 'src', 'presets.js'), 'utf8');
+  const llm = fs.readFileSync(path.join(ROOT, 'src', 'llm.js'), 'utf8');
+  assert.ok(pre.includes('timeoutMs: 120000'), 'DEFAULT_CHANNEL 预设');
+  assert.ok(llm.includes('?? 120000'), 'llm 兜底');
+  assert.ok(js.includes('timeoutMs: 120000'), '前端通道默认两处');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8').includes('num(over.timeoutMs, 120000'),
+    '按题接入覆盖兜底');
 });
 
 /* ---------------- 名册库与模糊匹配（2.3.0） ---------------- */

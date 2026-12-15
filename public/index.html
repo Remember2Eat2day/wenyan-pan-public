@@ -577,6 +577,8 @@
           <button class="btn btn-ghost btn-sm" id="btnCalibration" title="正式阅卷前，抽几份让 AI 和你各自盲改、对比逐题一致率（可选，不写成绩、不拦阅卷）">试判校准（可选）</button>
           <button class="btn btn-ghost btn-sm" id="btnRestartGrading" hidden
                   title="清空进度与本任务全部成绩，从第一份重新开始阅卷">重新开始阅卷</button>
+          <button class="btn btn-secondary btn-sm" id="btnGradeOnly" hidden
+                  title="只重发判分请求，沿用上一轮抄录的作答原文，不调用视觉识别——适合判分超时或失败的卷，几秒补完">仅补判分</button>
         </div>
         <div class="channel-summary" id="channelSummary">
           <span class="badge" id="channelBadge">演示通道</span>
@@ -1049,6 +1051,11 @@
               <span>背景压暗</span>
               <input type="range" id="cfgWallDim" min="0" max="60" step="2" value="28" />
               <b id="wallDimVal">28%</b>
+            </label>
+            <label class="field wall-dim-row">
+              <span>背景模糊</span>
+              <input type="range" id="cfgWallBlur" min="0" max="40" step="2" value="0" />
+              <b id="wallBlurVal">0px</b>
             </label>
           </div>
           <div class="accent-block">

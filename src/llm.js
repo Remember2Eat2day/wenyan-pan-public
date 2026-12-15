@@ -593,7 +593,7 @@ async function callChat(config, messages, opts = {}) {
 }
 
 async function callPrimary(config, messages, opts, fallback) {
-  const timeoutMs = Number(opts.timeoutMs ?? config?.timeoutMs ?? 60000);
+  const timeoutMs = Number(opts.timeoutMs ?? config?.timeoutMs ?? 120000);
   const maxRetries = Math.max(0, Math.min(5, Math.floor(Number(opts.maxRetries ?? config?.maxRetries ?? 2) || 0)));
   const policy = config?.policy || {};
   const logger = opts.logger || (() => {});

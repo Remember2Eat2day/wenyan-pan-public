@@ -438,7 +438,7 @@ function parseQuestionChannelRules(raw) {
     if (over.extraBody !== undefined) over.extraBody = str(over.extraBody, 2000);
     if (over.temperature !== undefined) over.temperature = num(over.temperature, 0, 0, 2);
     if (over.maxTokens !== undefined) over.maxTokens = num(over.maxTokens, 2048, 1, 200000);
-    if (over.timeoutMs !== undefined) over.timeoutMs = num(over.timeoutMs, 60000, 1000, 600000);
+    if (over.timeoutMs !== undefined) over.timeoutMs = num(over.timeoutMs, 120000, 1000, 600000);
     if (over.maxRetries !== undefined) over.maxRetries = num(over.maxRetries, 2, 0, 5);
     const name = str(item.name, 40).trim() || parsed.key;
     // 组数上限：多条规则指向同一接入时只算一组，仍受 4 组约束
@@ -1248,7 +1248,10 @@ async function analyzeSheet(params) {
   const regions = (Array.isArray(sheet.regions) ? sheet.regions : [])
     .filter(r => r && r.dataUrl && String(r.qid ?? '').trim() &&
       questions.some(q => normalizeQid(q.id) === normalizeQid(r.qid)));
-  if (!regions.length || (sheet.columnMode && sheet.columnMode !== 'region')) {
+  const hasReuse = Array.isArray(sheet.reuseItems) && sheet.reuseItems.length;
+  if ((!regions.length && !hasReuse) || (sheet.columnMode && sheet.columnMode !== 'region')) {
+    // 2.4.0：仅补判分（reuseItems）允许没有裁图——抄录已在，非图形题不需要图；
+    // 图形题缺图时判分段自然跳过它们。
     return {sheetId:sheet.id, name:sheet.name, status:'error', results:[],
       error:{code:'REGIONS_REQUIRED',message:'仅支持教师标注的答题区，请先圈定题目并检查题号。'}};
   }
@@ -1290,7 +1293,16 @@ async function analyzeSheet(params) {
     let rawText = '';
     let segUnassigned = [];
 
-    {
+    if (Array.isArray(sheet.reuseItems) && sheet.reuseItems.length) {
+      /* 仅补判分（2.4.0）：抄录与身份沿用上一轮结果，跳过全部识别调用——
+         判分超时/失败的卷几秒补完，不再重烧视觉 token。 */
+      pushLog('仅补判分：沿用上一轮抄录的作答原文与身份（' + sheet.reuseItems.length + ' 题），不发起任何识别请求');
+      parsed = { sheet: sheet.reuseSheet || {}, items: JSON.parse(JSON.stringify(sheet.reuseItems)) };
+      rawText = String(sheet.reuseRaw || '');
+      segUnassigned = segUnassigned.concat(Array.isArray(sheet.reuseUnassigned) ? sheet.reuseUnassigned : []);
+      base.recognitionEngine = 'reused';
+      if (Array.isArray(sheet.reuseRegionResults)) base.regionResults = JSON.parse(JSON.stringify(sheet.reuseRegionResults));
+    } else {
       /* ================= 按答题区域识别模式（人工圈定，零推理归位） ================= */
       const qCount = regions.length;
       const qidCount = new Set(regions.map((r) => String(r.qid || '').trim())).size;
@@ -1521,7 +1533,12 @@ async function analyzeSheet(params) {
     for (const it of items) {
       const flags=regions.filter(r=>normalizeQid(r.qid)===normalizeQid(it.qid))
         .flatMap(r=>Array.isArray(r.warnings)?r.warnings:[]);
-      if (flags.length) {it.imageIssue=[...new Set(flags)].join('，').slice(0,200);it.uncertain=true;}
+      if (flags.length) {
+        it.imageIssue=[...new Set(flags)].join('，').slice(0,200);
+        // 2.4.0：画框重叠是教师自己的圈选布局（只影响裁图扩边），提示保留但不再强制转复评；
+        // 贴边/截断/缺失等真正影响内容的告警照旧触发。
+        if (flags.some((w) => String(w).indexOf('重叠') < 0)) it.uncertain = true;
+      }
     }
     for (const q of aiQuestions) {
       const it=findItemByQid(items,q.id);

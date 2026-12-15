@@ -16,7 +16,7 @@ const DEFAULT_CHANNEL = {
   extraBody: '',            // JSON 字符串，附加请求体参数（如 DeepSeek 关闭思考）
   temperature: 0,
   maxTokens: 2048,
-  timeoutMs: 60000,
+  timeoutMs: 120000,
   maxRetries: 2,
   concurrency: 2,
   passMode: 'two-pass',     // two-pass: 识别+判分多次调用 | single: 单次调用
