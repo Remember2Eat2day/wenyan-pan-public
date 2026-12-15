@@ -3600,8 +3600,11 @@ t('重新开始阅卷弹方式选择：只重判（复用抄录）或完整重�
   assert.ok(rs.includes("$('#restartChoiceModal')") && !rs.includes('window.confirm'),
     'restartGrading 应改为弹选择窗而非 confirm');
   assert.ok(js.includes('function regradeAllCandidates()'), '缺全量复用候选函数');
-  assert.ok(js.includes('function regradeAllCandidates()'), '缺全量复用候选函数');
-  assert.ok(js.includes("delete it.aiScore; delete it.aiReason;"), '复用前必须剥掉旧判分字段，否则服务端按 aiScore==null 会跳过重判');
+  assert.ok(js.includes('if (regradeAll) sheet.regradeAll = true;'), '重判轮客户端须带旗标');
+  const plr = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
+  assert.ok(plr.includes('sheet.regradeAll || it.aiScore==null'), '重判轮须全量重问，旧分保留作失败回退');
+  assert.ok(plr.includes('以下为上一轮留档'), '复用轮原文必须标注留档来源（蒋宇航卷误读事故）');
+  assert.ok(plr.includes('本轮重判失败，保留上一轮分数'), '判分失败不得把旧分打成 0，要保旧分并标注');
 });
 t('空白短路：判空区域不发模型，合成未作答并留痕', () => {
   assert.ok(js.includes('blank: scan?.blank === true'), '裁图需带空白标记');

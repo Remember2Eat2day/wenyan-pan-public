@@ -14522,12 +14522,10 @@ function gradeOnlyCandidates() {
 function attachReuseFields(sheet, prevResult, regradeAll) {
   if (!prevResult) return sheet;
   const items = JSON.parse(JSON.stringify(prevResult.items || []));
-  // 2.8.x 全部重新判分：剥掉上一轮的判分字段，只留抄录——服务端 aiTargets 见 aiScore==null 才会重判
-  if (regradeAll) items.forEach((it) => {
-    delete it.aiScore; delete it.aiReason; delete it.aiBreakdown;
-    delete it.uncertain; delete it.aiDeduction; delete it.aiDeductionReason; delete it.needsAttention;
-  });
   sheet.reuseItems = items;
+  // 2.8.x 全部重新判分：旧分数保留在 items 里作失败回退（服务端见旗标全量重问、
+  // 清上一轮复核痕迹、成功逐题覆盖）；蒋宇航卷事故：剥分后判分失败=整卷归零。
+  if (regradeAll) sheet.regradeAll = true;
   sheet.reuseSheet = {
     student_id: prevResult.studentId || '', student_name: prevResult.studentName || '',
     grade: prevResult.grade || '', class_name: prevResult.className || '', quality: prevResult.quality || null

@@ -347,10 +347,17 @@ function normalizeItems(rawItems, questions) {
       regionCount: it.regionCount || 0,
       // 单次调用模式下模型会把分数一起返回：这里保留原文，交给 grader 统一解析。
       // 早一步 Number() 会让「3.5分」变成 NaN，最后被静默记 0 分（v1.7.7 审计 A2）。
-      aiScore: it.score === undefined || it.score === null ? null
-        : (typeof it.score === 'number' ? it.score : String(it.score).slice(0, 40)),
-      aiReason: it.reason ? String(it.reason).slice(0, 300) : '',
-      aiBreakdown: normalizeBreakdown(it.breakdown),
+      // 2.8.x 修蒋宇航卷事故：复用轮（补判分/重判）的旧分存在 aiScore 字段而非 score，
+      // 此前归一化只认 it.score → 旧分被静默丢成 null，本轮判分一失败整卷归零。
+      // 现在 it.score（模型同答）优先、it.aiScore（复用留档）承接，reason/breakdown 同理。
+      aiScore: (() => {
+        const carry = it.score !== undefined && it.score !== null ? it.score
+          : (it.aiScore !== undefined && it.aiScore !== null ? it.aiScore : null);
+        if (carry === null) return null;
+        return typeof carry === 'number' ? carry : String(carry).slice(0, 40);
+      })(),
+      aiReason: (it.reason || it.aiReason) ? String(it.reason || it.aiReason).slice(0, 300) : '',
+      aiBreakdown: normalizeBreakdown(it.breakdown || it.aiBreakdown),
       aiDeduction: null,
       aiDeductionReason: ''
     });
@@ -1336,7 +1343,17 @@ async function analyzeSheet(params) {
          判分超时/失败的卷几秒补完，不再重烧视觉 token。 */
       pushLog('仅补判分：沿用上一轮抄录的作答原文与身份（' + sheet.reuseItems.length + ' 题），不发起任何识别请求');
       parsed = { sheet: sheet.reuseSheet || {}, items: JSON.parse(JSON.stringify(sheet.reuseItems)) };
-      rawText = String(sheet.reuseRaw || '');
+      // 2.8.x 全部重新判分：旧分数保留作失败回退，但上一轮的复核痕迹必须清掉——
+      // 成功重判逐题覆盖，失败时留下的是「旧分+旧留痕」而不是新旧混搭。
+      if (sheet.regradeAll) parsed.items.forEach((it) => {
+        if (!it || typeof it !== 'object') return;
+        delete it.reviewIssue; delete it.needsAttention; delete it.invalidPlan;
+        delete it.scoreConflict; delete it.assessments; delete it.uncertain;
+      });
+      // 2.8.x 修误导：复用轮的原文明确标注是上一轮留档——本轮判分若失败，
+      // 旧判分原文还在里面，不加标注会被当成「本轮已判分」误读（蒋宇航卷事故）。
+      rawText = '--- 以下为上一轮留档（本轮复用抄录' + (sheet.regradeAll ? '并重判全部题' : '补判缺失题') + '）---\n'
+        + String(sheet.reuseRaw || '');
       segUnassigned = segUnassigned.concat(Array.isArray(sheet.reuseUnassigned) ? sheet.reuseUnassigned : []);
       base.recognitionEngine = 'reused';
       if (Array.isArray(sheet.reuseRegionResults)) base.regionResults = JSON.parse(JSON.stringify(sheet.reuseRegionResults));
@@ -1528,7 +1545,8 @@ async function analyzeSheet(params) {
         const aiTargets = aiQuestions
           .map((q) => {
             const it = findItemByQid(items, q.id);
-            return it && it.aiScore==null ? { question: q, answer: it.answer, confidence: it.confidence } : null;
+            // 2.8.x 全部重新判分：带旧分也重问（旧分留作失败回退），补判分只问缺分的
+            return it && (sheet.regradeAll || it.aiScore==null) ? { question: q, answer: it.answer, confidence: it.confidence } : null;
           })
           .filter(Boolean);
         if (aiTargets.length) {
@@ -1553,6 +1571,14 @@ async function analyzeSheet(params) {
             if (err) {
               if (group.items.length===questions.length || signal?.aborted) throw err;
               pushLog(`主观题判分失败（${err.code || 'ERROR'}：${err.message}），相关题按 0 分计并附提示`);
+              // 2.8.x 重判失败不再把旧分打成 0：items 保留上一轮 aiScore，明确标注来源
+              if (sheet.regradeAll) {
+                group.items.forEach((t) => {
+                  const it = findItemByQid(items, t.question.id);
+                  if (it && it.aiScore != null) it.reviewIssue = '本轮重判失败，保留上一轮分数，可稍后再重判';
+                });
+                pushLog('提示：以上题目保留了上一轮的判分结果（修订记录里也可回评还原）');
+              }
               continue;
             }
             const parsed2 = parseGradingJson(res2.content);
@@ -1585,6 +1611,14 @@ async function analyzeSheet(params) {
                 it.aiCertainty = Number.isFinite(Number(r.certainty)) ? Number(r.certainty) : null;
                 it.aiBreakdown = normalizeBreakdown(r.breakdown);
               }
+            }
+            // 2.8.x 重判轮：模型漏答的题保留旧分并明确标注，不静默混用新旧
+            if (sheet.regradeAll) {
+              const returned = new Set(list.map((x) => normalizeQid(String((x && (x.qid ?? x.id ?? x.question)) || ''))));
+              group.items.forEach((t) => {
+                const it = findItemByQid(items, t.question.id);
+                if (it && !returned.has(normalizeQid(String(t.question.id)))) it.reviewIssue = '本轮判分未返回该题，保留上一轮分数';
+              });
             }
             logUnmatchedQids(list, items, '主观题判分', pushLog);
             base.raw += '\n\n--- 主观题判分原文' + (group.rule ? '（' + groupQids(group) + ' · ' + group.rule.name + '）' : '') + ' ---\n' + String(res2.content).slice(0, 8000);
