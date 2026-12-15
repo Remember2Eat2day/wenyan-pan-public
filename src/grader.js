@@ -424,7 +424,9 @@ function gradeSheet(questions, items, rubric = {}) {
       : blankAnswer ? 'blank'
       : (graded.detail && graded.detail.unparsedScore ? 'unparsed' : '');
     if (zeroReason === 'unparsed') needsAttention = true;
-    const issues = [it?.reviewIssue,it?.imageIssue,it?.failed?'部分区域未能识别，请核对':''].filter(Boolean);
+    // 2.5.x：历史结果里存量的「重叠/贴边」文案在汇总处过滤——不重阅，提示也立即消失
+    const cleanIssue = (s) => String(s || '').split('，').filter((x) => x && !/手动画框已有重叠|笔迹贴边/.test(x)).join('，');
+    const issues = [it?.reviewIssue,cleanIssue(it?.imageIssue),it?.failed?'部分区域未能识别，请核对':''].filter(Boolean);
     if (it && it.scoreConflict) issues.push('重复或歧义题号，已保留明确匹配的结果');
     if (q.type === 'ai' && it) {
       const value = earnedScore(it.aiScore);

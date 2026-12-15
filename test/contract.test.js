@@ -3868,11 +3868,17 @@ t('仅补判分：候选判定、负载注入、双入口与门禁', () => {
   assert.ok(pl2.includes('if (Array.isArray(sheet.reuseItems) && sheet.reuseItems.length)'), '服务端复用分支');
   assert.ok(pl2.includes("base.recognitionEngine = 'reused'"), '复用轮有独立引擎标记');
 });
-t('画框重叠不再触发复评；贴边等照旧', () => {
+t('画框重叠/笔迹贴边提示彻底移除（2.5.x）', () => {
   const pl2 = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
-  assert.ok(pl2.includes("if (flags.some((w) => String(w).indexOf('重叠') < 0)) it.uncertain = true;"),
-    '重叠只留提示不置 uncertain');
-  assert.ok(js.includes("sheet-gradeonly', '补判分'"), '行内按钮类名与文案');
+  assert.ok(pl2.includes(".filter(w => !/手动画框已有重叠|笔迹贴边/.test(String(w)));"),
+    '旧负载残留文案在归并处过滤');
+  const vis = fs.readFileSync(path.join(ROOT, 'public', 'vision.js'), 'utf8');
+  assert.ok(!vis.includes('手动画框已有重叠') && !vis.includes('笔迹贴边'), '生成点已删除');
+  const gr = fs.readFileSync(path.join(ROOT, 'src', 'grader.js'), 'utf8');
+  assert.ok(gr.includes('cleanIssue(it?.imageIssue)'), '历史结果存量文案在汇总处过滤');
+  assert.ok(js.includes('function stripLegacyRegionNotes'), '恢复任务时存量迁移');
+  assert.ok(js.includes('stripLegacyRegionNotes(state.files);'), '迁移挂在唯一恢复入口');
+  assert.ok(js.includes("sheet-gradeonly', '补判分'"), '行内补判分按钮类名与文案（2.4.0 断言迁移）');
 });
 t('默认超时 60s→120s（预设与兜底一致）', () => {
   const pre = fs.readFileSync(path.join(ROOT, 'src', 'presets.js'), 'utf8');

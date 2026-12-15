@@ -37,6 +37,21 @@ test('只机读卷：人工题补行可批、AI 题不补', () => {
   assert.ok(app.qmarkRowOf(g, '19'), '人工阅卷面板必须找得到行（原 bug：显示「没有这道题」）');
 });
 
+test('存量迁移：历史 result 的重叠/贴边提示清除，needsAttention 按剩余真提示回落', () => {
+  const { app, state } = setup();
+  state.files[0].result = { results: [
+    { qid: '19', infoNotes: ['手动画框已有重叠，已停止扩边，请核对，笔迹贴边，请检查是否截断'], needsAttention: true, zeroReason: '' },
+    { qid: '1', infoNotes: ['手动画框已有重叠，已停止扩边，请核对', '识别把握较低（0.60 < 0.75），请留意核对'], needsAttention: true }
+  ] };
+  assert.equal(app.stripLegacyRegionNotes(state.files), 2);
+  const r0 = state.files[0].result.results[0];
+  assert.deepEqual(r0.infoNotes, [], '两类旧文案整条移除');
+  assert.equal(r0.needsAttention, false, '没有其它理由时留意标记回落');
+  const r1 = state.files[0].result.results[1];
+  assert.deepEqual(r1.infoNotes, ['识别把握较低（0.60 < 0.75），请留意核对']);
+  assert.equal(r1.needsAttention, true, '还有真提示时保持留意标记');
+});
+
 test('人工给分进统计：combinedResults 与已给分计数同步', () => {
   const { app, state } = setup();
   const g = app.buildAllGroups()[0];

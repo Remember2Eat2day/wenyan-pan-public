@@ -10450,6 +10450,30 @@ function applyArchivedSnapshot(manifest) {
   renderScopeLockUi();
 }
 
+/** 2.5.x 存量迁移：历史结果里保存的「重叠/贴边」提示一次性清除——这两类文案
+ *  已从程序彻底移除（重叠是合理圈选，触边由扩边逻辑自动处理）。行的提示被清到
+ *  为空且没有其它关注理由时，needsAttention 一并回落，「需留意」列与提示条不再空响。 */
+function stripLegacyRegionNotes(files) {
+  const legacy = /手动画框已有重叠|笔迹贴边/;
+  let touched = 0;
+  (files || []).forEach((f) => {
+    [f && f.result, f && f.omrResult].forEach((res) => {
+      const rows = res && Array.isArray(res.results) ? res.results : null;
+      if (!rows) return;
+      rows.forEach((r) => {
+        if (!r || !Array.isArray(r.infoNotes)) return;
+        const kept = r.infoNotes.filter((n) => !legacy.test(String(n)));
+        if (kept.length === r.infoNotes.length) return;
+        r.infoNotes = kept;
+        touched++;
+        if (!kept.length && !r.zeroReason && !(r.reviewReasons && r.reviewReasons.length)
+          && !r.gradeMissing && r.needsAttention) r.needsAttention = false;
+      });
+    });
+  });
+  return touched;
+}
+
 async function loadArchivedTask(taskId) {
   const api = arguments[1] || archiveApi();
   if (!api) { toast('当前不是桌面版，无法读取任务归档', 'err'); return; }
@@ -10495,6 +10519,8 @@ async function loadArchivedTask(taskId) {
     thumb: '',
     status: f.status || 'pending'
   }));
+  // 存量提示迁移（2.5.x）：恢复即清洗，老师不必重阅
+  stripLegacyRegionNotes(state.files);
   // 还原阅卷续跑进度（1.1.0）：只接受属于本任务且状态为 paused 的快照。
   const rr = manifest.runResume;
   state.runResume = (rr && rr.taskId === taskId && ['paused','running'].includes(rr.status)

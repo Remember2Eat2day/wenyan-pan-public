@@ -88,9 +88,9 @@
       (inkRatio<.001 && faint/count>.005);
     const blank = !lowQuality && ink<Math.max(3, count*.0001);
     const warnings = [];
-    if (area.overlap) warnings.push('手动画框已有重叠，已停止扩边，请核对');
+    // 2.5.x 彻底移除两类提示：画框重叠是老师合理的圈选布局（停止扩边的保护行为保留，
+    // 但不再提示）；笔画触边由扩边逻辑自动处理。空白与低质量是真信号，保留。
     if (blank) warnings.push('疑似空白，请核对原图');
-    if (edge) warnings.push(adjusted ? '笔迹贴边，已扩展裁剪范围，请核对' : '笔迹贴边，请检查是否截断');
     if (lowQuality) warnings.push('图像偏暗、对比度不足或尺寸过小，请核对');
     return {rect, blank, edge, lowQuality, warnings, inkRatio, adjusted};
   }

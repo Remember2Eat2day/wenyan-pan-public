@@ -52,7 +52,8 @@ test('local extension follows edge strokes, respects neighbors and fixed padding
   assert.equal(c.region.qid,'7');
   const overlap = await Vision.inspect(cv,box,{neighbors:[box,{...box,qid:'9',x:.71,w:.22}]});
   assert.deepEqual(overlap.region,box);
-  assert.match(overlap.warnings.join(' '),/重叠/);
+  // 2.5.x：重叠不再产生任何提示（停止扩边的保护行为保留，由上一行断言）
+  assert.ok(!overlap.warnings.some((w) => /重叠|贴边/.test(w)), '重叠/贴边提示已彻底移除');
   const otherPage = await Vision.inspect(cv,box,{neighbors:[box,{...box,page:2}]});
   assert.deepEqual(otherPage,a);
   assert.equal(box.w,.5);

@@ -50,24 +50,25 @@ test('A 仅补判分：复用抄录与身份，跳过识别段，判分照常落
   assert.ok(String(res.raw).indexOf('旧抄录原文') >= 0, '原始框保留上一轮抄录段');
 });
 
-test('B 画框重叠：提示保留但不再强制转复评', async () => {
+test('B 重叠/贴边提示彻底移除：旧负载残留文案被过滤，不提示也不转复评', async () => {
   const sheet = {
     id: 's2', name: '重叠卷.png', columnMode: 'region', pageCount: 1,
-    regions: mkRegions(['手动画框已有重叠，已停止扩边，请核对'])
+    regions: mkRegions(['手动画框已有重叠，已停止扩边，请核对', '笔迹贴边，请检查是否截断'])
   };
   const res = await analyzeSheet({ sheet, channel: { channel: 'demo' }, grading, logger: () => {} });
-  const withIssue = res.items.filter((it) => it.imageIssue && it.imageIssue.indexOf('重叠') >= 0);
-  assert.ok(withIssue.length, '重叠提示仍应出现在 imageIssue');
-  assert.ok(withIssue.every((it) => !it.uncertain), '仅重叠不再置 uncertain');
+  assert.ok(res.items.every((it) => !it.imageIssue || !/重叠|贴边/.test(it.imageIssue)),
+    'imageIssue 不得再出现这两类文案');
+  assert.ok(res.items.every((it) => !it.uncertain || it.imageIssue),
+    '仅因这两类旧文案不得置 uncertain（uncertain 只随真告警出现）');
 });
 
-test('C 贴边告警：仍触发复评', async () => {
+test('C 真告警（疑似空白）：仍进 imageIssue 并触发复评', async () => {
   const sheet = {
-    id: 's3', name: '贴边卷.png', columnMode: 'region', pageCount: 1,
-    regions: mkRegions(['笔迹贴边，请检查是否截断'])
+    id: 's3', name: '空白卷.png', columnMode: 'region', pageCount: 1,
+    regions: mkRegions(['疑似空白，请核对原图'])
   };
   const res = await analyzeSheet({ sheet, channel: { channel: 'demo' }, grading, logger: () => {} });
-  const flagged = res.items.filter((it) => it.imageIssue && it.imageIssue.indexOf('贴边') >= 0);
-  assert.ok(flagged.length, '贴边提示保留');
-  assert.ok(flagged.every((it) => it.uncertain), '贴边仍走复评触发');
+  const flagged = res.items.filter((it) => it.imageIssue && it.imageIssue.indexOf('疑似空白') >= 0);
+  assert.ok(flagged.length, '真告警保留');
+  assert.ok(flagged.every((it) => it.uncertain), '真告警仍走复评触发');
 });

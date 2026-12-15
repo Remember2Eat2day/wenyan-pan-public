@@ -1532,13 +1532,11 @@ async function analyzeSheet(params) {
 
     for (const it of items) {
       const flags=regions.filter(r=>normalizeQid(r.qid)===normalizeQid(it.qid))
-        .flatMap(r=>Array.isArray(r.warnings)?r.warnings:[]);
-      if (flags.length) {
-        it.imageIssue=[...new Set(flags)].join('，').slice(0,200);
-        // 2.4.0：画框重叠是教师自己的圈选布局（只影响裁图扩边），提示保留但不再强制转复评；
-        // 贴边/截断/缺失等真正影响内容的告警照旧触发。
-        if (flags.some((w) => String(w).indexOf('重叠') < 0)) it.uncertain = true;
-      }
+        .flatMap(r=>Array.isArray(r.warnings)?r.warnings:[])
+        // 2.5.x：「重叠/贴边」两类提示彻底移除——旧标注负载/旧数据里残留的文案
+        // 在这里一并过滤；其余告警（疑似空白、低质量等真信号）保留并照常触发复评。
+        .filter(w => !/手动画框已有重叠|笔迹贴边/.test(String(w)));
+      if (flags.length) {it.imageIssue=[...new Set(flags)].join('，').slice(0,200);it.uncertain=true;}
     }
     for (const q of aiQuestions) {
       const it=findItemByQid(items,q.id);
