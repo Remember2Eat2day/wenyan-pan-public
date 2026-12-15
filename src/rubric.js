@@ -147,16 +147,18 @@ function materialForQuestion(question, materials) {
  * @param {Object} question 题目
  * @param {String} globalNotes 整卷总体评分说明
  * @param {Object} materials 题干/材料表：{ '16': '材料一……' }
+ * @param {Boolean} onlyRubric 2.5.x：只渲染细则本体（总体说明/材料由调用方在
+ *   提示词静态区各放一份并按编号引用，避免每题重复内嵌拖短前缀缓存）
  */
-function renderRubricText(question, globalNotes = '', materials = {}) {
+function renderRubricText(question, globalNotes = '', materials = {}, onlyRubric = false) {
   const r = normalizeRubric(question && question.rubric);
   const blocks = [];
   const gn = cleanText(globalNotes).trim();
-  if (gn) {
+  if (gn && !onlyRubric) {
     blocks.push('【本次阅卷总体说明】\n' + gn);
   }
   const material = materialForQuestion(question, materials);
-  if (material) {
+  if (material && !onlyRubric) {
     blocks.push([
       '【本题题干 / 材料】（请对照材料判断学生是否照抄原文、是否有效概括；具体给分以评分细则为准）',
       material

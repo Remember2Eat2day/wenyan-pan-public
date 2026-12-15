@@ -65,7 +65,9 @@ function qidsOf(text) {
   const out = [];
   const re = /^题号：(.+)$/gm;
   let m;
-  while ((m = re.exec(text))) out.push(m[1].trim());
+  // 2.5.x 前缀缓存布局：判分/扣分请求里题号在「题目定义」与「本份作答」两区各出现一次，
+  // 按请求归属判题要按去重后的集合比对（保持首次出现顺序）。
+  while ((m = re.exec(text))) { const q = m[1].trim(); if (!out.includes(q)) out.push(q); }
   return out;
 }
 
