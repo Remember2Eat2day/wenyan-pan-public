@@ -36,20 +36,27 @@
     return /^(共|合计|满分|本?题)?\s*\d+\s*分$/.test(s) || /^分值\s*\d+$/.test(s);
   }
 
+  /** 剥掉「（7分）」「(6分)」这类跟题号连写的分值尾巴——模型常把「（2）（7分）」整串回传，
+   *  不剥会被当成主号 2 撞选择题题号（2026-12-15 实测答题卡「(2)(7分)」栏头）。 */
+  function stripScoreTail(s) {
+    return String(s || '').replace(/[(（]\s*\d+(?:\.\d+)?\s*分\s*[)）]/g, '').trim();
+  }
+
   /** 解析题号；返回 null 表示不是可用题号（如「材料一」「共6分」）。 */
   function parseQidOrNull(raw) {
     const original = String(raw === undefined || raw === null ? '' : raw);
-    const s = toHalfWidth(original)
+    const core = stripScoreTail(toHalfWidth(original));
+    const s = core
       .trim()
       .replace(/^第\s*/, '')
       .replace(/\s*题\s*$/, '')
       .replace(/^[Qq]\s*/, '')
       .replace(/^第\s*/, '')
       .trim();
-    if (!s || isScoreOnlyText(original)) return null;
+    if (!s || isScoreOnlyText(original) || !core) return null;
 
-    if (isBareSubQid(original)) {
-      const bare = toHalfWidth(original).trim();
+    if (isBareSubQid(core)) {
+      const bare = core;
       const digits = bare.match(/^\(\s*(\d+)\s*\)$/);
       return { base: '', sub: digits ? String(Number(digits[1])) : subFromCircled(bare), bareSub: true };
     }

@@ -23,6 +23,7 @@ t('题号识别提示词只要求输出题号与明确分值 JSON', () => {
   const textPart = msgs[1].content.find((p) => p.type === 'text').text;
   assert.ok(textPart.indexOf('score') >= 0);
   assert.ok(textPart.indexOf('严禁') >= 0);
+  assert.ok(textPart.indexOf('裸小问必回') >= 0, '需明确要求裸小问原样输出、不许跳过');
   assert.strictEqual(msgs.length, 2);
   assert.strictEqual(msgs[0].content, P.QID_DETECT_SYSTEM_PROMPT);
   assert.ok(Array.isArray(msgs[1].content));
@@ -62,6 +63,15 @@ t('裸小问保留原样并标记，分值说明不被当题号', () => {
   const list = Q.parseDetectedQids(JSON.stringify({ qids: ['（2）', '（2）', '②', '共6分', '6分', '分值7'] }));
   assert.deepStrictEqual(list.map((x) => x.raw), ['（2）', '（2）', '②']);
   assert.ok(list.every((x) => x.bareSub === true && x.base === ''));
+});
+
+t('「（2）（7分）」分值连写按裸小问保留，不当主号 2', () => {
+  const list = Q.parseDetectedQids(JSON.stringify({ qids: ['（2）（7分）', '16（1）（8分）'] }));
+  assert.strictEqual(list.length, 2);
+  assert.strictEqual(list[0].bareSub, true, '剥尾后应识别为裸小问');
+  assert.strictEqual(list[0].base, '');
+  assert.strictEqual(list[1].bareSub, false);
+  assert.strictEqual(list[1].base, '16');
 });
 
 t('非 JSON 返回得到空列表', () => {

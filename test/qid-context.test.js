@@ -104,5 +104,19 @@ t('分值原样透传，待确认题也保留模型建议值', () => {
   assert.deepStrictEqual(out.map((x) => x.score), [6, null]);
 });
 
+t('分值连写尾巴被剥掉：（2）（7分）是裸小问，不是主号 2', () => {
+  assert.deepStrictEqual(C.parseQidOrNull('（2）（7分）'), { base: '', sub: '2', bareSub: true });
+  assert.deepStrictEqual(C.parseQidOrNull('(2)(7分)'), { base: '', sub: '2', bareSub: true });
+  assert.deepStrictEqual(C.parseQidOrNull('16（1）（8分）'), { base: '16', sub: '1', bareSub: false });
+  assert.strictEqual(C.parseQidOrNull('（7分）'), null);
+});
+
+t('跨栏漏印主号：17（1）后的「（2）（7分）」继承 17（用户实测卡面）', () => {
+  const out = resolve([region(['17（1）（8分）']), region(['（2）（7分）', '18（1）（6分）', '（2）（8分）'])]);
+  assert.deepStrictEqual(out.map((x) => x.raw), ['17（1）', '17（2）', '18（1）', '18（2）']);
+  assert.ok(out[1].baseSource.indexOf('继承 17') >= 0);
+  assert.ok(out[3].baseSource.indexOf('继承 18') >= 0);
+});
+
 console.log(`\n结果：${passed} 通过 / ${failed} 失败`);
 process.exit(failed ? 1 : 0);

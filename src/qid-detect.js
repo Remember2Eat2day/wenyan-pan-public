@@ -9,9 +9,14 @@ const { callChat, extractJson, LlmError } = require('./llm');
 const { buildQidDetectMessages } = require('./prompts');
 const { parseQid, normalizeQid } = require('./qid');
 
-/** 裸小问：只有小问号、没有大题号，如「（2）」「②」。必须先交给上下文补全，不能当完整题号。 */
+/** 裸小问：只有小问号、没有大题号，如「（2）」「②」。必须先交给上下文补全，不能当完整题号。
+ *  先剥「（2）（7分）」这类连写分值尾（与前端 qid-context 同规则），否则会被当主号 2。 */
+function stripScoreTail(raw) {
+  return String(raw === undefined || raw === null ? '' : raw)
+    .replace(/[(（]\s*\d+(?:\.\d+)?\s*分\s*[)）]/g, '').trim();
+}
 function isBareSubQid(raw) {
-  const s = String(raw === undefined || raw === null ? '' : raw).trim();
+  const s = stripScoreTail(raw);
   return /^[（(]\s*\d+\s*[)）]$/.test(s) || /^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫]$/.test(s);
 }
 
