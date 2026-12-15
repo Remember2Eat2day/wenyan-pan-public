@@ -1346,6 +1346,14 @@ async function analyzeSheet(params) {
       const qidCount = new Set(regions.map((r) => String(r.qid || '').trim())).size;
       pushLog(`采用答题区域识别：共圈定 ${qCount} 块区域、覆盖 ${qidCount} 道题，逐块抄录后按标注归位`);
 
+      /* 2.8.x 空白短路：客户端按墨迹判空（近零墨点，误判概率极低）的区域不再送模型——
+         直接合成「未作答」结果，省一次视觉往返。全空且带身份图时不短路（身份要靠这次
+         调用读取）；演示通道与沿用缓存路径不受影响。 */
+      const blankOnes = regions.filter((r) => r && r.blank === true);
+      const sendOnes = blankOnes.length ? regions.filter((r) => !(r && r.blank === true)) : regions;
+      const shortCircuit = !sheet.cachedItems && channel.channel !== 'demo' &&
+        blankOnes.length > 0 && (sendOnes.length > 0 || !sheet.identityDataUrl);
+
       let regResults = [];
       let identity = null;
       const wantLocal = channel.recognitionEngine === 'local';
@@ -1363,7 +1371,7 @@ async function analyzeSheet(params) {
         identity = identityFromSheetMeta(demoOcr({ sheetName: sheet.name, questions, pages: [] }).sheet);
       } else if (wantLocal && localOk.available) {
         pushLog('采用本地 OCR 引擎识别（RapidOCR-json / PP-OCRv4）：逐块抄录，原图不出本机');
-        const out = await ocrRegionsLocal({ regions, logger: (m) => pushLog(m), signal });
+        const out = await ocrRegionsLocal({ regions: shortCircuit ? sendOnes : regions, logger: (m) => pushLog(m), signal });
         regResults = out.results;
         identity = await identityFromLocalOcr(sheet.identityDataUrl || '');
         segUnassigned = segUnassigned.concat(out.unassigned || []);
@@ -1385,7 +1393,7 @@ async function analyzeSheet(params) {
         }
         const out = useCompat
           ? await ocrRegionsPlain({
-              regions,
+              regions: shortCircuit ? sendOnes : regions,
               channel: recogChan,
               globalNotes,
               subject,
@@ -1397,7 +1405,7 @@ async function analyzeSheet(params) {
               signal
             })
           : await ocrRegions({ joint,
-              regions,
+              regions: shortCircuit ? sendOnes : regions,
               channel: recogChan,
               questions,
               globalNotes,
@@ -1427,6 +1435,19 @@ async function analyzeSheet(params) {
         base.className = identity.className;
       }
 
+      if (shortCircuit && blankOnes.length) {
+        blankOnes.forEach((r, i) => {
+          r.regionIndex = sendOnes.length + i + 1;
+          regResults.push({
+            regionIndex: r.regionIndex,
+            qid: r.qid, part: r.part, partCount: r.partCount, page: r.page,
+            answer: '', confidence: 0,
+            note: '疑似空白，未发送模型',
+            blankSkipped: true
+          });
+        });
+        pushLog(`空白短路：${blankOnes.length} 块近零墨迹区域未发送模型（按未作答计，「疑似空白」提示保留，单卷重阅可复核）`);
+      }
       if (!regResults.length || regResults.every(r=>r.failed)) {
         const err=base.regionErrors?.[0];
         throw Object.assign(new Error(err?.message||'本卷区域均未识别成功'),{code:err?.code||'OCR_FAILED'});
@@ -1447,11 +1468,14 @@ async function analyzeSheet(params) {
         answerLen: String(r.answer || '').length,
         note: r.note || '',
         failed: !!r.failed,
+        blankSkipped: !!r.blankSkipped,
         error: r.error || ''
       }));
       const filled = regResults.filter((r) => String(r.answer || '').trim()).length;
       const failedCount = regResults.filter((r) => r.failed).length;
+      const skippedCount = regResults.filter((r) => r.blankSkipped).length;
       pushLog(`区域识别完成：${qidCount} 道题、${qCount} 块区域，其中 ${filled} 块抄录到内容` +
+        (skippedCount ? `；${skippedCount} 块空白短路未发送` : '') +
         (failedCount ? `；⚠ ${failedCount} 块识别失败（已按 0 分计并附提示，未误判为未圈定）` : ''));
     }
 
@@ -1602,7 +1626,8 @@ async function analyzeSheet(params) {
         .map((q) => {
           const it = findItemByQid(items, q.id);
           const r = graded.results.find((x) => x.qid === String(q.id).trim());
-          if (!it || !r) return null;
+          // 2.8.x 空白短路连带：没抄到字的客观题不进扣分请求（无内容可扣）
+          if (!it || !r || !String(it.answer || '').trim()) return null;
           return { question: q, answer: it.answer, confidence: it.confidence, baseScore: r.score };
         })
         .filter(Boolean);

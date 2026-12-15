@@ -3591,6 +3591,36 @@ t('人工判分：判分方式即开关，题不进载荷，人工阅卷窗口�
   assert.ok(css.indexOf('.qmark-ai') < 0, '已废弃的 .qmark-ai 样式应删除');
 });
 
+/* ---------------- 全部重新判分 + 空白短路 + 得分率密排（2.8.x） ---------------- */
+console.log('\n[重判选择窗 / 空白短路 / 得分率分组]');
+t('重新开始阅卷弹方式选择：只重判（复用抄录）或完整重跑', () => {
+  assert.ok(html.includes('id="restartChoiceModal"') && html.includes('id="btnRestartRegrade"')
+    && html.includes('id="btnRestartFull"'), '重判方式选择窗控件缺失');
+  const rs = js.slice(js.indexOf('function restartGrading()'), js.indexOf('function restartGradingRegrade()'));
+  assert.ok(rs.includes("$('#restartChoiceModal')") && !rs.includes('window.confirm'),
+    'restartGrading 应改为弹选择窗而非 confirm');
+  assert.ok(js.includes('function regradeAllCandidates()'), '缺全量复用候选函数');
+  assert.ok(js.includes('function regradeAllCandidates()'), '缺全量复用候选函数');
+  assert.ok(js.includes("delete it.aiScore; delete it.aiReason;"), '复用前必须剥掉旧判分字段，否则服务端按 aiScore==null 会跳过重判');
+});
+t('空白短路：判空区域不发模型，合成未作答并留痕', () => {
+  assert.ok(js.includes('blank: scan?.blank === true'), '裁图需带空白标记');
+  const an = fs.readFileSync(path.join(ROOT, 'public', 'annotator.js'), 'utf8');
+  assert.ok(an.includes('...(c.blank ? { blank: true } : {})'), 'payload 需透传空白标记');
+  const pl2 = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
+  assert.ok(pl2.includes("const shortCircuit = !sheet.cachedItems && channel.channel !== 'demo'"),
+    '短路须排除演示与缓存复用路径');
+  assert.ok(pl2.includes("note: '疑似空白，未发送模型'") && pl2.includes('blankSkipped: true'), '合成结果须留可审计标记');
+  assert.ok(pl2.includes('regions: shortCircuit ? sendOnes : regions'), '识别调用只发非空白区域');
+  assert.ok(pl2.includes("!String(it.answer || '').trim()) return null;"), '空答案客观题不进扣分请求');
+});
+t('逐题得分率：客观/主观分组密排', () => {
+  const css2 = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(js.includes("['客观题', qRows.filter((x) => x.q._category === 'objective')]"), '分组缺失');
+  assert.ok(js.includes("'qstat-cell'") && css2.includes('.qstat-grid'), '密排格缺失');
+  assert.ok(!js.includes("'qstat-row'"), '旧的整行布局应已移除');
+});
+
 /* ---------------- 旁批第二档 + 全部重新阅卷（2.7.x） ---------------- */
 console.log('\n[旁批缝合接线 / 全部重新阅卷]');
 t('edits 从模型解析透传到缝合，缝合在归位前统一执行', () => {
@@ -3943,7 +3973,7 @@ t('仅补判分：候选判定、负载注入、双入口与门禁', () => {
   assert.ok(js.includes("it.aiScore === null || it.aiScore === undefined"), '候选=AI 题缺分');
   assert.ok(js.includes('g.files[0] && g.files[0].locked') && js.includes('return false'), '锁定卷不进候选');
   assert.ok(js.includes('function attachReuseFields'), '复用字段装配函数');
-  assert.ok(js.includes('sheet.reuseItems = JSON.parse(JSON.stringify(prevResult.items || []))'), '抄录深拷贝随负载提交');
+  assert.ok(js.includes('const items = JSON.parse(JSON.stringify(prevResult.items || []))') && js.includes('sheet.reuseItems = items'), '抄录深拷贝随负载提交（regradeAll 先剥判分字段）');
   assert.ok(js.includes("runGrading(g.id, { gradeOnly: true })"), '行内补判分入口');
   assert.ok(js.includes("runGrading(null, { gradeOnly: true })"), '工具条批量入口');
   assert.ok(html.includes('id="btnGradeOnly" hidden'), '工具条按钮默认隐藏');

@@ -3204,6 +3204,31 @@ body.has-task-bar .app-main { padding-bottom: 34px; }
 .qstat-loss { flex: 0 0 auto; font-size: var(--fs-caption); color: var(--warn); white-space: nowrap; }
 .qstat-nodisc { opacity: .5; }
 .qstat-nodisc .qstat-fill { background: var(--text-3) !important; }
+/* 2.8.x 逐题得分率密排：客观/主观分组 + 小格网格（一题一行信息量，压进约 1/4 高度） */
+.qstat-cat { margin: 10px 0 6px; font-size: var(--fs-tag); font-weight: var(--fw-semibold); color: var(--text-3); letter-spacing: .03em; }
+.qstat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 8px; }
+.qstat-cell { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); padding: 7px 9px 8px; display: flex; flex-direction: column; gap: 5px; }
+.qstat-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.qstat-qid { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-control); font-weight: var(--fw-semibold); }
+.qstat-pct { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--text-2); }
+.qstat-pct.bad { color: var(--danger); }
+.qstat-bar { height: 6px; }
+.qstat-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 16px; }
+.qstat-tags .qstat-loss { font-size: var(--fs-tag); }
+.qstat-flat-tag { font-size: var(--fs-tag); color: var(--text-3); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+.qstat-tags .qstat-hint-link { font-size: var(--fs-tag); }
+/* 2.8.x 重判方式选择窗：两张整宽选项卡，主选（省时间的复用重判）放上面 */
+.restart-choice-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.restart-choice {
+  display: flex; flex-direction: column; gap: 4px; text-align: left; cursor: pointer;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel); padding: 11px 14px;
+}
+.restart-choice:hover { border-color: var(--primary); }
+.restart-choice:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.restart-choice b { font-size: var(--fs-control); color: var(--text); }
+.restart-choice span { font-size: var(--fs-caption); color: var(--text-3); line-height: 1.6; }
+.restart-choice:disabled { opacity: .5; cursor: not-allowed; }
+.restart-choice:disabled span { color: var(--text-3); }
 .class-compare-table .class-total-row td { font-weight: var(--fw-bold); background: var(--state-bg); }
 .kp-matrix-wrap { overflow-x: auto; }
 .kp-matrix { border-collapse: collapse; font-size: var(--fs-caption); }

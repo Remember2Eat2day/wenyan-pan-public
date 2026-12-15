@@ -576,7 +576,7 @@
                   title="这些题判分方式设为「人工判分」，不会发给模型；按份看裁好的作答图直接给分，给完自动并入总分与统计">人工阅卷</button>
           <button class="btn btn-ghost btn-sm" id="btnCalibration" title="正式阅卷前，抽几份让 AI 和你各自盲改、对比逐题一致率（可选，不写成绩、不拦阅卷）">试判校准（可选）</button>
           <button class="btn btn-ghost btn-sm" id="btnRestartGrading" hidden
-                  title="清空进度与本任务全部成绩，从第一份重新开始阅卷">重新开始阅卷</button>
+                  title="选择重判方式：只重新判分（复用已抄录文字，不重新识别）或重新识别并判分；旧成绩先存入修订记录">重新开始阅卷</button>
           <button class="btn btn-secondary btn-sm" id="btnGradeOnly" hidden
                   title="只重发判分请求，沿用上一轮抄录的作答原文，不调用视觉识别——适合判分超时或失败的卷，几秒补完">仅补判分</button>
         </div>
@@ -1404,6 +1404,30 @@
         <button class="btn btn-primary btn-sm" id="btnResumeYes">继续上次阅卷</button>
       </div>
     </footer>
+  </div>
+</div>
+
+<!-- 重新开始阅卷 · 方式选择（2.8.x）：只重判（复用抄录）/ 重识别并判分 -->
+<div class="modal" id="restartChoiceModal" hidden>
+  <div class="modal-card question-editor-card" role="dialog" aria-modal="true" aria-labelledby="restartChoiceTitle">
+    <header class="question-editor-head">
+      <h3 id="restartChoiceTitle">重新开始阅卷</h3>
+      <button class="link-btn" id="btnRestartChoiceClose" title="关闭">×</button>
+    </header>
+    <div class="question-editor-body">
+      <p class="resume-session-info">两种方式都会先把旧成绩存入修订记录，判完可在「回评」逐份还原；人工给分与机读客观题不受影响。</p>
+      <p class="resume-session-info" id="restartChoiceHint"></p>
+      <div class="restart-choice-list">
+        <button class="restart-choice" id="btnRestartRegrade" type="button">
+          <b>只重新判分（复用抄录文字）</b>
+          <span>不重新识别手写字，把每份卷已抄好的原文按当前题目设置重新判一遍。改了评分标准、细则、分值或想做判分对比时用；快得多、省得多。</span>
+        </button>
+        <button class="restart-choice" id="btnRestartFull" type="button">
+          <b>重新识别并判分（完整重跑）</b>
+          <span>每份卷从认字开始重做。改过答题区圈定、换了识别模型，或想复核抄录结果时用；耗时最长。</span>
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 

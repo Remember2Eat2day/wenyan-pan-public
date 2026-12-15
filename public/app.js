@@ -9407,7 +9407,8 @@ async function cropGroupRegions(group) {
       });
       const out = core.cropFromCanvas(srcInfo.canvas, scan?.region || r,
         { maxDim, quality: Math.max(quality, 0.9), pad: scan ? 0 : 8 });
-      if (out && out.dataUrl) crops.push({ region: r, dataUrl: out.dataUrl, warnings: [...(scan?.warnings || []), ...(align && (!file._alignedCrop || file._alignMeta?.needsReview) ? ['模板对齐需核对'] : [])] });
+      // 2.8.x 空白短路：把 vision 的判空标记随裁图带进 payload，服务端不再为空白区发模型
+      if (out && out.dataUrl) crops.push({ region: r, dataUrl: out.dataUrl, blank: scan?.blank === true, warnings: [...(scan?.warnings || []), ...(align && (!file._alignedCrop || file._alignMeta?.needsReview) ? ['模板对齐需核对'] : [])] });
     }
   }
   return { crops, identity: identity, count: regions.length, degraded: degraded };
@@ -13660,39 +13661,58 @@ function renderStats() {
   sortCtl.appendChild(mkSort('loss', '按失分人数'));
   box.appendChild(sortCtl);
 
+  // 2.8.x 密排改版：客观/主观分组，每题一小格（qid+得分率+迷你条+角标），
+  // 完整信息进悬停提示；排序按钮在组内各自生效。
   const qRows = perQuestionStats(active, combinedResults);
-  qRows.sort((a, b) => statsQSort === 'loss' ? (b.lossRatio - a.lossRatio || a.rate - b.rate) : (a.rate - b.rate));
-  qRows.forEach((item) => {
-    const { q, rate, hinted, lossRatio, disc } = item;
-    const row = el('div', 'qstat-row' + (disc ? ' qstat-nodisc' : ''));
-    row.appendChild(el('div', null, q.qid + (q._category === 'objective' ? '（客）' : '') + (disc ? ' · 无区分价值' : '')));
-    const barWrap = el('div', 'qstat-bar');
-    const fill = el('div', 'qstat-fill');
-    fill.style.width = Math.round(rate * 100) + '%';
-    if (rate < st.weakThreshold) fill.style.background = 'var(--danger)';
-    barWrap.appendChild(fill);
-    row.appendChild(barWrap);
-    // 高失分占比列（失分人数占比，非难题率，不合并）
-    const lossEl = el('div', 'qstat-loss', '高失分 ' + Math.round(lossRatio * 100) + '%');
-    lossEl.title = '该题得分率低于 40% 的人数占比（失分人数占比，不是难题率）';
-    row.appendChild(lossEl);
-    const label = `${Math.round(rate * 100)}%` + (hinted ? ` · ${hinted} 份有提示` : '');
-    if (hinted) {
-      const hintBtn = el('button', 'qstat-hint-link', label);
-      hintBtn.type = 'button';
-      hintBtn.title = '到评分结果只显示有提示、需要人工留意的答题卡';
-      hintBtn.addEventListener('click', () => {
-        state.scoreHintsOnly = true;
-        const search = $('#scoreStudentSearch');
-        if (search) search.value = '';
-        switchModule('grading', { intent: 'system' });
-        applyPane('grading', 'scores', { intent: 'system' });
-      });
-      row.appendChild(hintBtn);
-    } else {
-      row.appendChild(el('div', null, label));
-    }
-    box.appendChild(row);
+  const sortRows = (arr) => arr.slice().sort((a, b) => (statsQSort === 'loss'
+    ? (b.lossRatio - a.lossRatio || a.rate - b.rate)
+    : (a.rate - b.rate)));
+  [['客观题', qRows.filter((x) => x.q._category === 'objective')],
+   ['主观题', qRows.filter((x) => x.q._category !== 'objective')]].forEach(([cat, rows]) => {
+    if (!rows.length) return;
+    box.appendChild(el('div', 'qstat-cat', cat + ' · ' + rows.length + ' 题'));
+    const grid = el('div', 'qstat-grid');
+    sortRows(rows).forEach((item) => {
+      const { q, rate, hinted, lossRatio, disc, n } = item;
+      const cell = el('div', 'qstat-cell' + (disc ? ' qstat-nodisc' : ''));
+      const top = el('div', 'qstat-top');
+      top.appendChild(el('span', 'qstat-qid', String(q.qid)));
+      const pct = el('span', 'qstat-pct' + (rate < st.weakThreshold ? ' bad' : ''), Math.round(rate * 100) + '%');
+      top.appendChild(pct);
+      cell.appendChild(top);
+      const barWrap = el('div', 'qstat-bar');
+      const fill = el('div', 'qstat-fill');
+      fill.style.width = Math.round(rate * 100) + '%';
+      if (rate < st.weakThreshold) fill.style.background = 'var(--danger)';
+      barWrap.appendChild(fill);
+      cell.appendChild(barWrap);
+      const tags = el('div', 'qstat-tags');
+      if (lossRatio > 0) {
+        const lossEl = el('span', 'qstat-loss', '高失分 ' + Math.round(lossRatio * 100) + '%');
+        lossEl.title = '该题得分率低于 40% 的人数占比（失分人数占比，不是难题率）';
+        tags.appendChild(lossEl);
+      }
+      if (disc) tags.appendChild(el('span', 'qstat-flat-tag', '无区分'));
+      if (hinted) {
+        const hintBtn = el('button', 'qstat-hint-link', '提示 ' + hinted);
+        hintBtn.type = 'button';
+        hintBtn.title = hinted + ' 份有提示：点击到评分结果，只显示需要人工留意的答题卡';
+        hintBtn.addEventListener('click', () => {
+          state.scoreHintsOnly = true;
+          const search = $('#scoreStudentSearch');
+          if (search) search.value = '';
+          switchModule('grading', { intent: 'system' });
+          applyPane('grading', 'scores', { intent: 'system' });
+        });
+        tags.appendChild(hintBtn);
+      }
+      cell.appendChild(tags);
+      cell.title = '第 ' + q.qid + ' 题（' + cat + '）：得分率 ' + Math.round(rate * 100) + '% · '
+        + n + ' 份参与 · 高失分人数占比 ' + Math.round(lossRatio * 100) + '%'
+        + (hinted ? ' · ' + hinted + ' 份有提示' : '') + (disc ? ' · 无区分价值' : '');
+      grid.appendChild(cell);
+    });
+    box.appendChild(grid);
   });
 
   // S4：班级 × 汇总指标对比表（本面板第一次真正实现"班级统计"标题）
@@ -14177,10 +14197,35 @@ function pauseGrading() {
 function stopGrading() { return pauseGrading(); }
 
 /** 重新开始阅卷：确认后清空进度与全部成绩，从第一份从头判。 */
+/* 2.8.x：不再一口 confirm——弹选择窗，「只重新判分（复用抄录）」与「重识别并判分」两条路，
+   都先逐份 recordRevision 留痕，回评可还原。 */
 function restartGrading() {
   if (state.runStage !== 'idle') { toast('请先暂停当前阅卷', 'warn'); return; }
   if (buildAllGroups().some(g=>g.files[0]?.locked)) {toast('任务有锁定的答卷，请先解除锁定或仅重阅其他答卷','warn');return;}
-  if (!window.confirm('重新开始阅卷会清空本任务所有答题卡的成绩并从第一份重判，确认继续吗？')) return;
+  const m = $('#restartChoiceModal');
+  if (!m) return;
+  const n = regradeAllCandidates().length;
+  const hint = $('#restartChoiceHint');
+  if (hint) hint.textContent = n
+    ? ('「只重新判分」复用已抄录的文字、跳过识别，可覆盖 ' + n + ' 份已识别过的答卷；改了评分标准或想做 prompt 对比选它。')
+    : '本任务还没有可复用的抄录，「只重新判分」暂不可用（需先完整阅卷一次）。';
+  const bR = $('#btnRestartRegrade');
+  if (bR) bR.disabled = n === 0;
+  m.hidden = false;
+}
+function closeRestartChoice() { const m = $('#restartChoiceModal'); if (m) m.hidden = true; }
+/** 只重新判分：不清结果（抄录就是数据源），逐份留痕后走复用管道重判全部题。 */
+function restartGradingRegrade() {
+  closeRestartChoice();
+  const cands = regradeAllCandidates();
+  if (!cands.length) { toast('还没有可复用的抄录结果：请先完整阅卷一次', 'warn', 6000); return; }
+  // 留痕由重判管道逐份 recordRevision('重新阅卷') 完成，这里不重复记（修订列表会双份）
+  setNotice('将复用抄录文字重新判分 ' + cands.length + ' 份（不重新识别），旧分自动存入修订记录，可在回评还原。', 'warn', 'run');
+  runGrading(null, { regradeAll: true });
+}
+/** 重识别并判分：清空进度与全部成绩，从第一份从头判（原「重新开始阅卷」行为）。 */
+function restartGradingFull() {
+  closeRestartChoice();
   buildAllGroups().forEach(g=>{if(groupResult(g))recordRevision(g,'重新开始阅卷')});
   buildAllGroups().forEach((g) => g.files.forEach((f) => {
     f.status = 'pending'; f.result = null; f.logs = [];
@@ -14474,9 +14519,15 @@ function gradeOnlyCandidates() {
 }
 
 /** 把上一轮抄录字段挂进 sheet 负载（服务端 analyzeSheet 见 reuseItems 即跳过识别段）。 */
-function attachReuseFields(sheet, prevResult) {
+function attachReuseFields(sheet, prevResult, regradeAll) {
   if (!prevResult) return sheet;
-  sheet.reuseItems = JSON.parse(JSON.stringify(prevResult.items || []));
+  const items = JSON.parse(JSON.stringify(prevResult.items || []));
+  // 2.8.x 全部重新判分：剥掉上一轮的判分字段，只留抄录——服务端 aiTargets 见 aiScore==null 才会重判
+  if (regradeAll) items.forEach((it) => {
+    delete it.aiScore; delete it.aiReason; delete it.aiBreakdown;
+    delete it.uncertain; delete it.aiDeduction; delete it.aiDeductionReason; delete it.needsAttention;
+  });
+  sheet.reuseItems = items;
   sheet.reuseSheet = {
     student_id: prevResult.studentId || '', student_name: prevResult.studentName || '',
     grade: prevResult.grade || '', class_name: prevResult.className || '', quality: prevResult.quality || null
@@ -14487,9 +14538,19 @@ function attachReuseFields(sheet, prevResult) {
   return sheet;
 }
 
+/** 2.8.x 全部重新判分候选：未锁定且带着上一轮抄录（items）的卷；没抄录过的自然跳过。 */
+function regradeAllCandidates() {
+  return buildAllGroups().filter((g) => {
+    if (g.files[0] && g.files[0].locked) return false;
+    return (g.files || []).some((f) => f.result && Array.isArray(f.result.items) && f.result.items.length);
+  });
+}
+
 async function runGrading(onlyGroupId, opts) {
   if (state.runStage !== 'idle') return;
-  const gradeOnly = !!(opts && opts.gradeOnly);
+  const regradeAll = !!(opts && opts.regradeAll);
+  // 全部重新判分复用补判分管道（跳过识别、快照恢复、进度），只差候选集与剥分两处
+  const gradeOnly = !!(opts && opts.gradeOnly) || regradeAll;
   readChannelForm();
   saveSettings();
   // 接口就绪检查：没配好接口时不开始阅卷，更不能把“跑完”当完成。
@@ -14548,11 +14609,15 @@ async function runGrading(onlyGroupId, opts) {
       return;
     }
   } else if (gradeOnly) {
-    plannedGroups = gradeOnlyCandidates();
+    plannedGroups = regradeAll ? regradeAllCandidates() : gradeOnlyCandidates();
     if (!plannedGroups.length) {
       resetRunState(); $('#btnTestModel').disabled = false;
-      toast('没有需要补判分的答卷：判分都齐，或还没有可复用的抄录', 'ok', 6000);
+      toast(regradeAll ? '还没有可复用的抄录结果：请先完整阅卷一次' : '没有需要补判分的答卷：判分都齐，或还没有可复用的抄录', 'warn', 6000);
       return;
+    }
+    if (regradeAll) {
+      const skippable = buildAllGroups().filter((g) => !(g.files[0] && g.files[0].locked)).length - plannedGroups.length;
+      if (skippable > 0) toast(skippable + ' 份没有可复用的抄录，已跳过（这些卷请走「重新识别并判分」）', 'warn', 7000);
     }
   } else {
     // 续跑（1.1.0）：以当前 files 为准重建队列，已完成的不再重判。
@@ -14591,7 +14656,7 @@ async function runGrading(onlyGroupId, opts) {
   const totalGroupCount = (state.runResume && !single && !gradeOnly) ? state.runResume.plan.length : plannedGroups.length;
   state.runProgress = { done: resumeDone, total: single ? plannedGroups.length : totalGroupCount };
   setRunProgress(state.runProgress.done, state.runProgress.total, {
-    title: gradeOnly ? '正在准备补判分' : (single ? '正在重新阅卷' : '正在准备阅卷'),
+    title: gradeOnly ? (regradeAll ? '正在准备重新判分（复用抄录）' : '正在准备补判分') : (single ? '正在重新阅卷' : '正在准备阅卷'),
     detail: '已完成 ' + state.runProgress.done + ' / ' + state.runProgress.total + ' 份答题卡'
   });
   // 在任何 PDF 物化之前保留旧成绩：准备失败或取消也不能弄丢原分。
@@ -14727,7 +14792,7 @@ async function runGrading(onlyGroupId, opts) {
 
   if (single || gradeOnly) {
     const singleSheets = groups.map((g) => makeGradingSheet(g, regionPayloads));
-    if (gradeOnly) singleSheets.forEach((s) => attachReuseFields(s, prevByGroup.get(s._groupId || s.id)));
+    if (gradeOnly) singleSheets.forEach((s) => attachReuseFields(s, prevByGroup.get(s._groupId || s.id), regradeAll));
     const split = splitSheetsIntoBatches(singleSheets);
     batches = split.batches;
     batchCount = Math.max(1, batches.length);
@@ -14771,7 +14836,7 @@ async function runGrading(onlyGroupId, opts) {
       if (warning) toast('第 ' + (i + 1) + ' 批阅卷前提醒：' + warning, 'warn', 6000);
       if (!currentGroups.length) throw new Error('第 ' + (i + 1) + ' 批答题卡均无法加载，请检查原图后重试');
       const sheets = currentGroups.map((g) => makeGradingSheet(g, regionPayloads));
-      if (gradeOnly) sheets.forEach((s) => attachReuseFields(s, prevByGroup.get(s._groupId || s.id)));
+      if (gradeOnly) sheets.forEach((s) => attachReuseFields(s, prevByGroup.get(s._groupId || s.id), regradeAll));
       const batchPayload = Object.assign({}, payload, {
         sheets,
         batch: { index: i, count: batchCount, total: totalGroupCount, doneOffset }
@@ -16066,6 +16131,19 @@ function bindEvents() {
   bindSettingsOverview();
   $('#btnRun').addEventListener('click', toggleGrading);
   $('#btnRestartGrading').addEventListener('click', restartGrading);
+  // 2.8.x 重判方式选择窗
+  const bRestartRegrade = $('#btnRestartRegrade');
+  if (bRestartRegrade) bRestartRegrade.addEventListener('click', restartGradingRegrade);
+  const bRestartFull = $('#btnRestartFull');
+  if (bRestartFull) bRestartFull.addEventListener('click', restartGradingFull);
+  const bRestartClose = $('#btnRestartChoiceClose');
+  if (bRestartClose) bRestartClose.addEventListener('click', closeRestartChoice);
+  const restartModal = $('#restartChoiceModal');
+  if (restartModal) restartModal.addEventListener('click', (e) => { if (e.target === restartModal) closeRestartChoice(); });
+  document.addEventListener('keydown', (e) => {
+    const m = $('#restartChoiceModal');
+    if (e.key === 'Escape' && m && !m.hidden) closeRestartChoice();
+  });
   // 仅补判分（2.4.0）：批量重发判分，沿用上一轮抄录
   const btnGradeOnly = $('#btnGradeOnly');
   if (btnGradeOnly) btnGradeOnly.addEventListener('click', () => runGrading(null, { gradeOnly: true }));
