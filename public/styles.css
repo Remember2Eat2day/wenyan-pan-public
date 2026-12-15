@@ -4157,16 +4157,32 @@ details.set-group[open] {
  * --overlay-bg」。这里按原设计把浮层底回指 --overlay-bg（日间 .55），夜间材质不动。
  * 注意 3157 行用的是 background 简写，会把 background-image 重置成 none，所以弹窗外层
  * 本来就没有白纱，这条不存在「去纱」这一步。 */
+/* 2.3.0 二级窗可读性：卡片不透明化。浅色下 --panel/--overlay-bg 都是半透明，
+   遮罩模糊会透进卡片正文——名册核对表、抽检列表这类长文本读起来累。
+   规则：遮罩照旧糊（背景氛围保留），卡片与卡内输入控件改实心；
+   夜间本来就是不透明值，观感不变。--dialog-bg 取浅色下原半透明色的实际合成色附近值。 */
+:root { --dialog-bg: #f6f8fa; --dialog-field: #ffffff; }
+body.dark { --dialog-bg: #20242f; --dialog-field: #20242f; }
+/* 实心底 + --panel 薄层：浅色默认得到不透明的微透白，自定义主题色（applyAccent 写
+   不透明 --panel）时卡片继续跟随主题，夜间原值不变。 */
+.wy-desk { background-color: var(--dialog-bg); background-image: linear-gradient(var(--panel, #fff), var(--panel, #fff)); }
 body:not(.dark) .modal-card,
 body:not(.dark) .task-group-action-card,
 body:not(.dark) .gallery-image-card,
 body:not(.dark) .calibration-card,
 body:not(.dark) .export-card-card,
 body:not(.dark) .confirm-card {
-  background-color: var(--overlay-bg);
+  background-color: var(--dialog-bg);
   background-image: none;
   border: 0;
   box-shadow: var(--shadow-lg);
+}
+/* 弹窗内的文本类控件一律实心（复选/颜色选择器等保持原样，不动交互语义） */
+.wy-desk :is(input[type=text], input[type=number], input[type=search], textarea, select),
+.modal-card :is(input[type=text], input[type=number], input[type=search], textarea, select),
+.confirm-card :is(input[type=text], input[type=number], input[type=search], textarea, select),
+.calibration-card :is(input[type=text], input[type=number], input[type=search], textarea, select) {
+  background: var(--dialog-field);
 }
 /* 方角顶出的根因：这两张卡的圆角被 3154 行抬到 --radius-card 24px，但没跟着加裁切，
    而 .calibration-head 自带 --panel-head-fill / --panel-head-sheen 色底、自身圆角 0。

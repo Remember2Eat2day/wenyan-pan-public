@@ -3872,6 +3872,16 @@ t('二级窗遮罩补上全站统一毛玻璃', () => {
   assert.ok(rule.includes('backdrop-filter:var(--glass)'), 'wy-desk::backdrop 必须带 --glass 模糊');
   assert.ok(rule.includes('-webkit-backdrop-filter:var(--glass)'), '需带 -webkit- 前缀');
 });
+t('二级窗卡片不透明化（可读性）', () => {
+  const cssNow = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(cssNow.includes('--dialog-bg: #f6f8fa') && cssNow.includes('body.dark { --dialog-bg: #20242f'),
+    '需要浅色实心/夜间原值的卡片底色令牌');
+  assert.ok(cssNow.includes('.wy-desk { background-color: var(--dialog-bg)'), '名册/抽检卡片必须实心打底');
+  assert.ok(cssNow.includes('background-color: var(--dialog-bg);\n  background-image: none;'),
+    'modal-card 系浅色特例改用实心底');
+  assert.ok(cssNow.includes('.wy-desk :is(input[type=text], input[type=number], input[type=search], textarea, select)'),
+    '卡内文本控件要实心，复选/颜色控件不动');
+});
 
 /* ---------------- 桌布壁纸与跟随主题色（2.2.1） ---------------- */
 console.log('\n[桌布壁纸与跟随取色]');
