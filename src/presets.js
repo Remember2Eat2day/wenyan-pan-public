@@ -22,7 +22,8 @@ const DEFAULT_CHANNEL = {
   passMode: 'two-pass',     // two-pass: 识别+判分多次调用 | single: 单次调用
   recognitionEngine: 'cloud', // cloud: 云端视觉模型识别（全部模式）| local: 本地 OCR 引擎（仅答题区域模式，自动回退云端）
   recogCompat: false,         // 自建模型兼容模式：仅「答题区域 + 云端」生效，逐区域单图请求、只抄纯文本（默认关闭）
-  rememberKey: false        // 是否把 API Key 记入浏览器 localStorage
+  rememberKey: false,       // 是否把 API Key 记入浏览器 localStorage
+  thinking: { level: '', style: 'auto' } // 2.8.x 思考强度：level 空=跟随模型默认；style auto=按模型名/地址自动识别
 };
 
 /**

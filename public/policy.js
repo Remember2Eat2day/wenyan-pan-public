@@ -130,7 +130,8 @@
   window.WYPolicy = { route, fingerprint, summary };
 
   document.addEventListener('DOMContentLoaded', () => {
-    const anchor = document.getElementById('grpModel');
+    // 2.8.x 布局重排：分工调度挂进「高级设置」卡；旧结构（grpModel）兜底
+    const anchor = document.getElementById('grpAdv') || document.getElementById('grpModel');
     if (!anchor) return;
     const box = document.createElement('details');
     box.className = 'wy-policy-fold';

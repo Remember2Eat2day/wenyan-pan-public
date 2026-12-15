@@ -860,9 +860,11 @@
           <h2>大模型接口接入 <span class="info-tip" id="channelHint" tabindex="0" role="note" data-tip="演示通道不发起外部请求；自定义接口会把图像发送至上述地址，请确认已开通视觉能力。"></span></h2>
         </header>
         <div class="panel-body">
+          <!-- 2.8.x 教师向重排：按任务流分三卡——①连接（首次配置最小闭环）②判分方式（常用行为开关）
+               ③高级设置（程序员词汇全下沉，非默认值在摘要行计数提醒）。字段 id 与逻辑零改动。 -->
           <details class="set-group" id="grpConn" data-fold="conn" open>
             <summary>
-              <span class="label-with-tip">连接与凭据 <span class="info-tip" tabindex="0" role="note" data-tip="连到哪儿、用什么身份连。改完任一项建议点下面的「测试连接」；测试结果只影响这一行小圆点，不会拦住阅卷。"></span></span>
+              <span class="label-with-tip">① 连接（用哪个模型） <span class="info-tip" tabindex="0" role="note" data-tip="填三个框再点「测试连接」就算配好了。改完任一项建议重新测一次；测试结果只影响这一行小圆点，不会拦住阅卷。多套接口可用下方「接入存档」随时切换。"></span></span>
               <span class="set-sum" data-sum="conn"></span>
             </summary>
             <div class="set-body">
@@ -887,7 +889,7 @@
           </div>
           <div id="customFields" class="hidden">
             <label class="field">
-              <span>接口地址 Base URL</span>
+              <span><span class="label-with-tip">接口地址 <span class="info-tip" tabindex="0" role="note" data-tip="服务商给你的网址，通常以 /v1 结尾（Base URL）。"></span></span></span>
               <input type="text" id="cfgBaseUrl" placeholder="https://api.openai.com/v1" autocomplete="off" />
             </label>
             <label class="field">
@@ -900,24 +902,8 @@
               <input type="password" id="cfgApiKey" placeholder="sk-..." autocomplete="off" spellcheck="false" />
             </label>
             <label class="field">
-              <span>鉴权方式</span>
-              <select id="cfgAuthType">
-                <option value="bearer">Bearer Token</option>
-                <option value="x-api-key">x-api-key</option>
-                <option value="none">无鉴权</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>完整接口地址（可选，留空则用 Base URL + /chat/completions）</span>
-              <input type="text" id="cfgEndpoint" placeholder="https://your-gateway/v1/chat/completions" autocomplete="off" />
-            </label>
-            <label class="field">
-              <span>附加请求头（JSON，可选）</span>
-              <input type="text" id="cfgExtraHeaders" placeholder='{"X-Trace":"1"}' autocomplete="off" />
-            </label>
-            <label class="field">
-              <span><span class="label-with-tip">附加请求体参数（JSON，可选） <span class="info-tip" tabindex="0" role="note" data-tip="例：{&quot;thinking&quot;:{&quot;type&quot;:&quot;disabled&quot;}} 可关闭 DeepSeek 思考模式；千问可用 enable_thinking:false。其他模型可留空。"></span></span></span>
-              <input type="text" id="cfgExtraBody" placeholder='{"thinking":{"type":"disabled"}}' autocomplete="off" spellcheck="false" />
+              <span><span class="label-with-tip">模型名称 <span class="info-tip" tabindex="0" role="note" data-tip="服务商提供的模型标识（照抄即可）。要同时用于看图抄字，请确认它支持图片输入。"></span></span></span>
+              <input type="text" id="cfgModel" placeholder="gpt-4o-mini" autocomplete="off" />
             </label>
           </div>
           <div class="btn-row">
@@ -927,56 +913,57 @@
             </div>
           </details>
 
-          <details class="set-group" id="grpModel" data-fold="model" data-demo-only>
+          <details class="set-group" id="grpGrade" data-fold="grade" data-demo-only open>
             <summary>
-              <span class="label-with-tip">模型与调用 <span class="info-tip" tabindex="0" role="note" data-tip="用哪个模型、一次让它干多少活。并发数控制「同时判几份答题卡」，不是一次发几张图；调用模式换成「单次调用」时，识别与判分合并成一次请求，按题号指定判分接入会失效。"></span></span>
-              <span class="set-sum" data-sum="model"></span>
+              <span class="label-with-tip">② 判分方式（常用选项） <span class="info-tip" tabindex="0" role="note" data-tip="怎么判、判多快。调用模式：两段更稳，单次更快但按题指定接入失效。思考强度：模型先想再判，难题更准但更慢（默认跟随模型自身）。文字识别：把学生手写抄成文字这一步由谁做，判分始终用主模型。"></span></span>
+              <span class="set-sum" data-sum="grade"></span>
             </summary>
             <div class="set-body">
-            <label class="field">
-              <span>模型名称</span>
-              <input type="text" id="cfgModel" placeholder="gpt-4o-mini" autocomplete="off" />
-            </label>
-            <div class="row-3">
-              <label class="field"><span>温度</span><input type="number" id="cfgTemperature" step="0.1" min="0" max="2" /></label>
-              <label class="field"><span>最大 Token</span><input type="number" id="cfgMaxTokens" step="256" min="256" /></label>
-              <label class="field"><span>超时(ms)</span><input type="number" id="cfgTimeout" step="1000" min="5000" /></label>
-            </div>
-            <div class="row-3">
-              <label class="field"><span>重试次数</span><input type="number" id="cfgRetries" step="1" min="0" max="5" /></label>
-              <label class="field"><span>并发数</span><input type="number" id="cfgConcurrency" step="1" min="1" max="8" /></label>
+            <div class="row-2">
               <label class="field">
                 <span>调用模式</span>
                 <select id="cfgPassMode">
-                  <option value="two-pass">识别+判分（两段）</option>
-                  <option value="single">单次调用（主模型，必要时分步）</option>
+                  <option value="two-pass">识别+判分（两段，推荐）</option>
+                  <option value="single">单次调用（更快，必要时分步）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>文字识别</span>
+                <select id="cfgRecognitionEngine">
+                  <option value="cloud">云端视觉模型（识别+判分）</option>
+                  <option value="local">本地 OCR 抄录 + 模型判分（实验性）</option>
+                </select>
+                <small id="ocrEngineStatus" class="field-hint">本地 OCR 引擎状态检测中…</small>
+              </label>
+            </div>
+            <div class="row-2">
+              <label class="field">
+                <span><span class="label-with-tip">思考强度 <span class="info-tip" tabindex="0" role="note" data-tip="让模型先思考再判分。开：难题判得更准、更慢、更费 token；关：判分快而省。不确定就选「跟随模型默认」。"></span></span></span>
+                <select id="cfgThinkLevel">
+                  <option value="">跟随模型默认（不加参数）</option>
+                  <option value="off">关闭</option>
+                  <option value="low">低</option>
+                  <option value="medium">中</option>
+                  <option value="high">高</option>
+                </select>
+              </label>
+              <label class="field">
+                <span><span class="label-with-tip">参数风格 <span class="info-tip" tabindex="0" role="note" data-tip="不同厂商控制思考的请求参数不一样，这里决定用哪家的写法发送。「自动识别」按模型名和地址猜，猜不准时手动选；选「自定义」则什么都不多发，由你在高级设置的附加请求体里自己写。"></span></span></span>
+                <select id="cfgThinkStyle">
+                  <option value="auto">自动识别</option>
+                  <option value="openai">OpenAI（reasoning_effort）</option>
+                  <option value="deepseek">DeepSeek（thinking + effort）</option>
+                  <option value="claude">Claude（adaptive + effort）</option>
+                  <option value="qwen">Qwen / 本地（enable_thinking）</option>
+                  <option value="ollama">Ollama（think）</option>
+                  <option value="gemini">Gemini（预算制）</option>
+                  <option value="custom">自定义（不自动发送）</option>
                 </select>
               </label>
             </div>
-            </div>
-          </details>
-
-          <details class="set-group" id="grpRecog" data-fold="recog" data-demo-only>
-            <summary>
-              <span class="label-with-tip">文字识别 <span class="info-tip" tabindex="0" role="note" data-tip="把学生手写抄成文字这一步由谁做。判分始终用「模型与调用」里的主模型；这里只影响抄录。本地 OCR 引擎不可用时自动回退云端。"></span></span>
-              <span class="set-sum" data-sum="recog"></span>
-            </summary>
-            <div class="set-body">
-            <label class="field">
-              <span><span class="label-with-tip">文字识别引擎 <span class="info-tip" tabindex="0" role="note" data-tip="云端视觉模型：仅教师圈定的图片会发送给所配置的大模型接口。本地 OCR（实验性）：仅「答题区域」模式生效，文字由本机抄录，图形题仍会发送所圈作答图；识别把握低的题会附提示，引擎不可用时自动回退云端。判分仍由大模型完成。"></span></span></span>
-              <select id="cfgRecognitionEngine">
-                <option value="cloud">云端视觉模型（识别+判分）</option>
-                <option value="local">本地 OCR 抄录 + 模型判分（实验性，仅答题区域模式）</option>
-              </select>
-              <small id="ocrEngineStatus" class="field-hint">本地 OCR 引擎状态检测中…</small>
-            </label>
-            <label class="field field-check">
-              <input type="checkbox" id="cfgRecogCompat" />
-              <span><span class="label-with-tip">自建模型兼容模式（逐区域单图抄录） <span class="info-tip" tabindex="0" role="note" data-tip="给自建 / 小参数视觉模型准备的兼容路径，默认关闭。开启后仅在「答题区域」模式下生效：每圈一块区域就单独请求一次、一次只发 1 张图，并且不要求模型返回 JSON，只要它把学生手写的字抄成纯文本，题号归位仍按你的圈定标注走。适合那种单图认字没问题、但一次发多张图就会把区域序号搞混的模型（例如本地部署的 OCR 模型）。代价是请求次数变多、耗时变长，可用「模型与调用」里的「并发数」加速；本地 OCR 引擎不受此项影响。"></span></span></span>
-            </label>
-            <small id="recogCompatHint" class="field-hint">关闭：按常规方式识别（一批最多 8 张区域图，要求模型返回 JSON）。若你的自建模型出现「只识别出一个区域」「区域内容串到别的题」，开启此项再试。</small>
+            <small id="thinkHint" class="field-hint">跟随模型默认：不额外发送任何思考参数。</small>
             <div class="recog-channel" id="recogChannel">
-              <div class="recog-channel-head"><span class="label-with-tip">识别专用接入（可选） <span class="info-tip" tabindex="0" role="note" data-tip="只作用于「文字识别 / 抄录」这一步，可用另一家厂商的接口与模型；判分、扣分、助手仍用「模型与调用」里的主模型。三项全部留空则识别沿用主通道。单次调用模式下识别与判分合并为一次请求，无法单独换模型。点「连接与凭据」里的「测试连接」会同时检测主模型和这里的识别接口，结果分两行显示；识别沿用主模型或单次调用模式时只测主模型一行。"></span></span></div>
+              <div class="recog-channel-head"><span class="label-with-tip">识别专用接入（可选） <span class="info-tip" tabindex="0" role="note" data-tip="只作用于「文字识别 / 抄录」这一步，可用另一家厂商的接口与模型；判分、扣分、助手仍用主模型。三项全部留空则识别沿用主通道。单次调用模式下无法单独换模型。点「测试连接」会同时检测两条通道。"></span></span></div>
               <label class="field">
                 <span>识别接口地址 Base URL（留空沿用主通道）</span>
                 <input type="text" id="cfgRecogBaseUrl" placeholder="留空＝用上方主接口" autocomplete="off" />
@@ -994,21 +981,72 @@
             </div>
           </details>
 
-          <details class="set-group" id="qchFold" data-fold="qch">
+          <details class="set-group" id="grpAdv" data-fold="adv" data-demo-only>
             <summary>
-              <span class="label-with-tip">按题号指定判分接入（进阶） <span class="info-tip" tabindex="0" role="note" data-tip="默认关闭，不开启时所有题目都由上方主模型判分。开启后，可把某道题单独交给「接入存档」里的另一个模型判分，适用于主观题想让更强的模型来判、客观题仍用快模型的场景。题号写「16」覆盖第 16 题的所有小问，写「16（2）」只覆盖这一小问。代价：每种接入各多一次请求，耗时随接入数量增加；指定的接入连不通时该题自动回到主通道判分，不会拦分。配好规则后，评分区题目行上会出现一颗红点表示这题单独指定了接入，点开该题的弹窗能看到用的是哪一个。判分模式、并发数、文字识别引擎始终跟主通道一致；「调用模式」为单次调用时本功能不生效。"></span></span>
-              <span class="set-sum" data-sum="qch"></span>
+              <span class="label-with-tip">③ 高级设置（一般不用改） <span class="info-tip" tabindex="0" role="note" data-tip="鉴权、原始 JSON 参数、温度、超时这些程序员选项都收在这里，全部有合理默认值。改过任何一项，这一行会显示「已自定义 N 项」，防止以后想不起来改过什么。"></span></span>
+              <span class="set-sum" data-sum="adv"></span>
             </summary>
-            <div class="qch-body">
-              <label class="field field-check">
-                <input type="checkbox" id="qchEnabled" />
-                <span>启用按题号指定判分接入</span>
+            <div class="set-body">
+            <h5 class="adv-h">连接细节</h5>
+            <div class="row-2">
+              <label class="field">
+                <span>鉴权方式</span>
+                <select id="cfgAuthType">
+                  <option value="bearer">Bearer Token</option>
+                  <option value="x-api-key">x-api-key</option>
+                  <option value="none">无鉴权</option>
+                </select>
               </label>
-              <div class="qch-rules" id="qchRules"></div>
-              <div class="btn-row">
-                <button type="button" class="btn btn-ghost btn-sm" id="btnQchAdd">添加一条</button>
+              <label class="field">
+                <span>完整接口地址（留空则用 Base URL + /chat/completions）</span>
+                <input type="text" id="cfgEndpoint" placeholder="https://your-gateway/v1/chat/completions" autocomplete="off" />
+              </label>
+            </div>
+            <div class="row-2">
+              <label class="field">
+                <span>附加请求头（JSON，可选）</span>
+                <input type="text" id="cfgExtraHeaders" placeholder='{"X-Trace":"1"}' autocomplete="off" />
+              </label>
+              <label class="field">
+                <span><span class="label-with-tip">附加请求体参数（JSON，可选） <span class="info-tip" tabindex="0" role="note" data-tip="会原样并入每次请求体，且优先级最高——上面「思考强度」自动生成的同名参数会让位于这里手写的。例：{&quot;thinking&quot;:{&quot;type&quot;:&quot;disabled&quot;}}。"></span></span></span>
+                <input type="text" id="cfgExtraBody" placeholder='{"thinking":{"type":"disabled"}}' autocomplete="off" spellcheck="false" />
+              </label>
+            </div>
+            <h5 class="adv-h">生成参数</h5>
+            <div class="row-3">
+              <label class="field"><span>温度</span><input type="number" id="cfgTemperature" step="0.1" min="0" max="2" /></label>
+              <label class="field"><span>最大 Token</span><input type="number" id="cfgMaxTokens" step="256" min="256" /></label>
+              <label class="field"><span>超时(ms)</span><input type="number" id="cfgTimeout" step="1000" min="5000" /></label>
+            </div>
+            <div class="row-3">
+              <label class="field"><span>重试次数</span><input type="number" id="cfgRetries" step="1" min="0" max="5" /></label>
+              <label class="field"><span>并发数</span><input type="number" id="cfgConcurrency" step="1" min="1" max="8" /></label>
+              <span></span>
+            </div>
+            <h5 class="adv-h">速度与兼容</h5>
+            <label class="field field-check">
+              <input type="checkbox" id="cfgRecogCompat" />
+              <span><span class="label-with-tip">自建模型兼容模式（逐区域单图抄录） <span class="info-tip" tabindex="0" role="note" data-tip="给自建 / 小参数视觉模型准备的兼容路径，默认关闭。开启后仅在「答题区域」模式下生效：每圈一块区域就单独请求一次、一次只发 1 张图，并且不要求模型返回 JSON，只要它把学生手写的字抄成纯文本，题号归位仍按你的圈定标注走。适合那种单图认字没问题、但一次发多张图就会把区域序号搞混的模型。代价是请求次数变多、耗时变长，可用上方「并发数」加速；本地 OCR 引擎不受此项影响。"></span></span></span>
+            </label>
+            <small id="recogCompatHint" class="field-hint">关闭：按常规方式识别（一批最多 8 张区域图，要求模型返回 JSON）。若你的自建模型出现「只识别出一个区域」「区域内容串到别的题」，开启此项再试。</small>
+            <h5 class="adv-h">按题指定接入</h5>
+            <details class="set-group sub" id="qchFold" data-fold="qch">
+              <summary>
+                <span class="label-with-tip">按题号指定判分接入 <span class="info-tip" tabindex="0" role="note" data-tip="默认关闭，不开启时所有题目都由主模型判分。开启后，可把某道题单独交给「接入存档」里的另一个模型判分，适用于主观题想让更强的模型来判、客观题仍用快模型的场景。题号写「16」覆盖第 16 题的所有小问，写「16（2）」只覆盖这一小问。指定的接入连不通时该题自动回到主通道判分，不会拦分。「调用模式」为单次调用时本功能不生效。"></span></span>
+                <span class="set-sum" data-sum="qch"></span>
+              </summary>
+              <div class="qch-body">
+                <label class="field field-check">
+                  <input type="checkbox" id="qchEnabled" />
+                  <span>启用按题号指定判分接入</span>
+                </label>
+                <div class="qch-rules" id="qchRules"></div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnQchAdd">添加一条</button>
+                </div>
+                <div class="notice" id="qchNotice" hidden></div>
               </div>
-              <div class="notice" id="qchNotice" hidden></div>
+            </details>
             </div>
           </details>
         </div>
@@ -1927,6 +1965,7 @@
   </div>
 </aside>
 <script src="/vision.js"></script>
+<script src="/thinking.js"></script>
 <script src="/app.js"></script>
 <script src="/recovery.js"></script>
 <script src="/policy.js"></script>

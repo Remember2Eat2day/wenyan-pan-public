@@ -55,7 +55,9 @@ const state = {
     recogCompat: false,         // 自建模型兼容模式：逐区域单图抄录纯文本（仅「答题区域 + 云端」生效，默认关闭）
     // 识别专用接入（可选）：只作用于文字识别/抄录，留空则沿用主通道；判分/扣分/助手仍用主模型。
     recognition: { baseUrl: '', apiKey: '', model: '' },
-    rememberKey: false
+    rememberKey: false,
+    // 2.8.x 思考强度：level 空=跟随模型默认（一个参数都不多发）；style auto=按模型名/地址自动识别
+    thinking: { level: '', style: 'auto' }
   },
   // 接入存档（1.3.0）：[{ id, name, savedAt, channel }]，最多 10 条，允许重名。
   channelProfiles: [],
@@ -1894,6 +1896,9 @@ function readChannelForm() {
   c.passMode = $('#cfgPassMode').value;
   c.recognitionEngine = $('#cfgRecognitionEngine').value === 'local' ? 'local' : 'cloud';
   c.recogCompat = $('#cfgRecogCompat').checked;
+  // 2.8.x 思考强度（元素缺失时保持原值不动，兼容旧 DOM 场景）
+  const tl = $('#cfgThinkLevel'); const ts = $('#cfgThinkStyle');
+  if (tl && ts) c.thinking = { level: tl.value, style: ts.value };
   if (!c.recognition || typeof c.recognition !== 'object') c.recognition = { baseUrl: '', apiKey: '', model: '' };
   c.recognition.baseUrl = $('#cfgRecogBaseUrl').value.trim();
   c.recognition.apiKey = $('#cfgRecogApiKey').value.trim();
@@ -1917,6 +1922,12 @@ function fillChannelForm() {
   $('#cfgConcurrency').value = c.concurrency;
   $('#cfgPassMode').value = c.passMode || 'two-pass';
   $('#cfgRecognitionEngine').value = c.recognitionEngine === 'local' ? 'local' : 'cloud';
+  // 2.8.x 思考强度回显 + 动态说明
+  const th = (window.WYThinking ? window.WYThinking.clean(c.thinking) : { level: '', style: 'auto' });
+  const tl = $('#cfgThinkLevel'); const ts = $('#cfgThinkStyle');
+  if (tl) tl.value = th.level;
+  if (ts) ts.value = th.style;
+  renderThinkHint();
   const compatBox = $('#cfgRecogCompat');
   if (compatBox) compatBox.checked = !!c.recogCompat;
   const compatHint = $('#recogCompatHint');
@@ -1986,7 +1997,9 @@ function normalizeChannelProfileChannel(raw) {
     passMode: (raw.passMode === 'single' || raw.passMode === 'single-pass') ? 'single' : 'two-pass',
     recognitionEngine: raw.recognitionEngine === 'local' ? 'local' : 'cloud',
     recogCompat: !!raw.recogCompat,
-    rememberKey: !!raw.rememberKey
+    rememberKey: !!raw.rememberKey,
+    // 2.8.x 思考强度：脏数据回落到「跟随模型默认 / 自动识别」
+    thinking: window.WYThinking ? window.WYThinking.clean(raw.thinking) : { level: '', style: 'auto' }
   };
   if (raw.sealedKeys && raw.rememberKey) out.sealedKeys = raw.sealedKeys;
   const rc = raw.recognition && typeof raw.recognition === 'object' ? raw.recognition : {};
@@ -2131,7 +2144,11 @@ function setQuestionChannelRule(idx, patch) {
   const cur = rules[idx];
   const next = {
     qid: patch.qid !== undefined ? qchSanitizeQid(patch.qid) : cur.qid,
-    profileId: patch.profileId !== undefined ? clipText(String(patch.profileId || ''), 40) : cur.profileId
+    profileId: patch.profileId !== undefined ? clipText(String(patch.profileId || ''), 40) : cur.profileId,
+    // 2.8.x 按题思考档：''=跟随接入存档；其余为有效档位，非法值回落跟随
+    thinking: patch.thinking !== undefined
+      ? (['off', 'low', 'medium', 'high'].indexOf(patch.thinking) >= 0 ? patch.thinking : '')
+      : (['off', 'low', 'medium', 'high'].indexOf(cur.thinking) >= 0 ? cur.thinking : '')
   };
   const prof = questionChannelProfile(next);
   next.name = prof ? prof.name : (cur.name || '');
@@ -2175,6 +2192,8 @@ function resolveQuestionChannels() {
     if (c.channel === 'demo') { skipped.push({ qid: r.qid, reason: '存档是演示通道，判分仍走主模型' }); continue; }
     const missing = channelMissingFields(c);
     if (missing.length) { skipped.push({ qid: r.qid, reason: '存档缺少' + missing.join('、') }); continue; }
+    // 2.8.x 按题思考档覆盖：只改档位，参数风格仍跟存档
+    if (r.thinking) c.thinking = { level: r.thinking, style: (c.thinking && c.thinking.style) || 'auto' };
     kept.push({ qid: r.qid, name: channelProfileLabel(p), channel: routeModel('question',c,p.id) });
   }
   return { rules: kept, skipped };
@@ -2185,7 +2204,7 @@ function questionChannelTrace() {
   if (!questionChannelActive()) return [];
   return questionChannelRules().filter((r) => r.qid && r.profileId).map((r) => {
     const p = questionChannelProfile(r);
-    return { qid: r.qid, profile: p ? p.name : ((r.name || '') + '（存档已删除）') };
+    return { qid: r.qid, profile: p ? p.name : ((r.name || '') + '（存档已删除）'), think: r.thinking || '' };
   });
 }
 
@@ -2241,6 +2260,23 @@ function setQuestionChannelNotice(msg, kind) {
   n.hidden = !msg;
   n.className = 'notice' + (kind ? ' ' + kind : '');
   n.textContent = msg || '';
+}
+
+/** 思考强度动态说明：显示自动识别结果与该风格的能力边界（仅开/关、档位映射等）。 */
+function renderThinkHint() {
+  const el2 = $('#thinkHint');
+  if (!el2 || !window.WYThinking) return;
+  const tl = $('#cfgThinkLevel'); const ts = $('#cfgThinkStyle');
+  const level = tl ? tl.value : '';
+  const styleSel = ts ? ts.value : 'auto';
+  if (!level) { el2.textContent = '跟随模型默认：不额外发送任何思考参数。'; return; }
+  const c = state.channel || {};
+  const style = styleSel !== 'auto' ? styleSel
+    : window.WYThinking.detectStyle(c.model, c.baseUrl || c.endpoint);
+  const label = window.WYThinking.STYLE_LABELS[style] || '自定义';
+  const note = window.WYThinking.thinkPatch(level, style).note;
+  const prefix = styleSel === 'auto' ? ('自动识别为「' + label + '」：') : (label + '：');
+  el2.textContent = prefix + (note || '按该风格标准发送思考参数。');
 }
 
 function renderQuestionChannels() {
@@ -2326,7 +2362,7 @@ function renderQuestionChannels() {
       sel.addEventListener('change', () => {
         const cur = questionChannelRules()[idx] || { qid: '', profileId: '' };
         const trial = questionChannelRules().slice();
-        trial[idx] = { qid: cur.qid, profileId: sel.value };
+        trial[idx] = { qid: cur.qid, profileId: sel.value, thinking: cur.thinking };
         if (questionChannelAccessCount(trial) > QUESTION_ACCESS_GROUP_LIMIT) {
           sel.value = cur.profileId;
           setQuestionChannelNotice('一份卷子最多拆给 ' + QUESTION_ACCESS_GROUP_LIMIT
@@ -2337,13 +2373,26 @@ function renderQuestionChannels() {
         setQuestionChannelNotice('', '');
         renderRules();
       });
+      // 2.8.x 按题思考档（默认跟随存档；难题单独开、简单题单独关）
+      const th = el('select', 'qch-think');
+      th.disabled = locked;
+      th.setAttribute('aria-label', '第 ' + (idx + 1) + ' 条规则的思考强度');
+      th.title = '这道题交给指定接入后，模型思考开多大：跟随＝用存档自己的设置；单独选值只影响这几道题';
+      [['', '思考·跟随存档'], ['off', '思考·关'], ['low', '思考·低'], ['medium', '思考·中'], ['high', '思考·高']]
+        .forEach((o) => { const op = el('option'); op.value = o[0]; op.textContent = o[1]; th.appendChild(op); });
+      th.value = ['off', 'low', 'medium', 'high'].indexOf(r.thinking) >= 0 ? r.thinking : '';
+      th.addEventListener('change', () => {
+        setQuestionChannelRule(idx, { thinking: th.value });
+        setQuestionChannelNotice('', '');
+        renderRules();
+      });
       if (!questionChannelQidKnown({ qid: q.value.trim(), profileId: r.profileId })) {
         row.classList.add('is-unknown');
         q.title = '本卷题目清单里没有这个题号，规则会先存着，等出现同号题目时再生效。';
       } else {
         q.title = '题号写「16」覆盖第 16 题的所有小问；写「16（2）」只覆盖这一小问。';
       }
-      row.append(el('span', 'qch-idx', String(idx + 1)), q, sel, del);
+      row.append(el('span', 'qch-idx', String(idx + 1)), q, sel, th, del);
       box.appendChild(row);
     });
   }
@@ -2383,19 +2432,41 @@ function hostOf(url) {
   if (!s) return '';
   return s.replace(/^[a-zA-Z]+:\/\//, '').replace(/\/.*$/, '');
 }
+/** 高级设置里偏离默认值的项数：收起行上「已自定义 N 项」徽章的数据源。 */
+function advCustomCount(c) {
+  const d = (window.WYPresets && window.WYPresets.DEFAULT_CHANNEL) || {};
+  let n = 0;
+  if ((c.authType || 'bearer') !== 'bearer') n++;
+  if (String(c.endpoint || '').trim()) n++;
+  if (String(c.extraHeaders || '').trim()) n++;
+  if (String(c.extraBody || '').trim()) n++;
+  if (Number(c.temperature) !== Number(d.temperature ?? 0)) n++;
+  if (Number(c.maxTokens) !== Number(d.maxTokens ?? 2048)) n++;
+  if (Number(c.timeoutMs) !== Number(d.timeoutMs ?? 120000)) n++;
+  if (Number(c.maxRetries) !== Number(d.maxRetries ?? 2)) n++;
+  if (Number(c.concurrency) !== Number(d.concurrency ?? 2)) n++;
+  if (c.recogCompat) n++;
+  return n;
+}
 function settingsGroupSummaries() {
   const c = state.channel || {};
   const demo = c.channel === 'demo';
   const host = hostOf(setVal('#cfgBaseUrl', c.baseUrl)) || hostOf(setVal('#cfgEndpoint', c.endpoint));
   const out = {
     conn: demo ? '演示通道 · 不发起外部请求'
-      : (host || '未填接口地址') + ' · ' + (setVal('#cfgRememberKey', c.rememberKey) ? 'Key 已记住' : 'Key 不记住'),
+      : (host || '未填接口地址') + ' · ' + (setVal('#cfgModel', c.model) || '未填模型名') + ' · '
+      + (setVal('#cfgRememberKey', c.rememberKey) ? 'Key 已记住' : 'Key 不记住'),
     model: (setVal('#cfgModel', c.model) || '未填模型名') + ' · '
       + (setVal('#cfgPassMode', c.passMode) === 'single' ? '单次调用' : '两段') + ' · 并发 '
       + (setVal('#cfgConcurrency', c.concurrency) || 1),
     recog: (setVal('#cfgRecognitionEngine', c.recognitionEngine) === 'local' ? '本地 OCR' : '云端模型') + ' · 兼容'
       + (setVal('#cfgRecogCompat', c.recogCompat) ? '开' : '关') + ' · '
       + (hostOf(setVal('#cfgRecogBaseUrl', '')) ? '识别专用 ' + (setVal('#cfgRecogModel', '') || '未填模型') : '沿用主模型'),
+    // 2.8.x 新布局摘要：判分方式卡（模式·识别·思考）与高级卡（非默认项计数）
+    grade: (setVal('#cfgPassMode', c.passMode) === 'single' ? '单次调用' : '两段判分') + ' · '
+      + (setVal('#cfgRecognitionEngine', c.recognitionEngine) === 'local' ? '本地 OCR' : '云端识别') + ' · 思考'
+      + (({ '': '跟随默认', off: '关', low: '低', medium: '中', high: '高' })[(c.thinking && c.thinking.level) || '']),
+    adv: advCustomCount(c) ? '已自定义 ' + advCustomCount(c) + ' 项' : '全部默认',
     theme: ({ light: '白天', dark: '夜间', auto: '跟随系统' })[state.theme] || '跟随系统'
       + ' · ' + ((($('#accentName') || {}).textContent) || '青绿'),
     // 缩放与版本由应用自己的只读回显维护（refreshZoomUI / 更新检查），摘要直接搬过来，
@@ -16419,8 +16490,14 @@ function bindEvents() {
   });
 
   ['#cfgBaseUrl', '#cfgApiKey', '#cfgModel', '#cfgEndpoint', '#cfgAuthType', '#cfgExtraHeaders', '#cfgExtraBody', '#cfgTemperature',
-   '#cfgMaxTokens', '#cfgTimeout', '#cfgRetries', '#cfgConcurrency', '#cfgPassMode', '#cfgRecognitionEngine', '#cfgRecogCompat', '#cfgRecogBaseUrl', '#cfgRecogApiKey', '#cfgRecogModel', '#cfgRememberKey']
+   '#cfgMaxTokens', '#cfgTimeout', '#cfgRetries', '#cfgConcurrency', '#cfgPassMode', '#cfgRecognitionEngine', '#cfgRecogCompat', '#cfgRecogBaseUrl', '#cfgRecogApiKey', '#cfgRecogModel', '#cfgRememberKey',
+   '#cfgThinkLevel', '#cfgThinkStyle']
     .forEach((sel) => $(sel).addEventListener('change', () => { readChannelForm(); saveSettings(); }));
+  // 2.8.x 思考强度改动即时刷新说明行（识别结果风格 / 能力边界提示）
+  ['#cfgThinkLevel', '#cfgThinkStyle'].forEach((sel) => {
+    const node = $(sel);
+    if (node) node.addEventListener('change', renderThinkHint);
+  });
   // 识别专用接入改动后即时刷新摘要提示（readChannelForm 已写回 state.channel.recognition）
   ['#cfgRecogBaseUrl', '#cfgRecogApiKey', '#cfgRecogModel'].forEach((sel) =>
     $(sel).addEventListener('change', () => fillChannelForm()));

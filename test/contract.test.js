@@ -3308,17 +3308,17 @@ t('全局设置总览（1.3.2）：一级页签 + 二级折叠 + 当前值摘要
     '流程第 1 步应跳到接口页签');
   assert.ok(js.indexOf("applyPane('settings', 'api')") >= 0 && js.indexOf("grp.open = true") >= 0,
     '缺项定位须先切页签并展开所在组，否则聚焦到隐藏元素上');
-  // 二级折叠：九组，每组一个摘要位
-  const folds = ['conn', 'model', 'recog', 'qch', 'theme', 'zoom', 'installer', 'lines', 'aidims'];
+  // 二级折叠（2.8.x 教师向重排）：九组，每组一个摘要位；按题接入是高级卡内的嵌套子折叠
+  const folds = ['conn', 'grade', 'adv', 'qch', 'theme', 'zoom', 'installer', 'lines', 'aidims'];
   folds.forEach((f) => {
     assert.ok(html.indexOf('data-fold="' + f + '"') >= 0, '缺少折叠组 ' + f);
     assert.ok(html.indexOf('data-sum="' + f + '"') >= 0, '折叠组 ' + f + ' 缺当前值摘要位');
     assert.ok(js.indexOf(f + ':') >= 0 || js.indexOf('out.' + f + ' =') >= 0, 'renderSettingsSummaries 未算 ' + f + ' 的摘要');
   });
-  assert.ok((html.match(/class="set-group"/g) || []).length === folds.length, '折叠组数量应为 ' + folds.length);
-  ['conn', 'theme', 'lines'].forEach((f) => assert.ok(
+  assert.ok((html.match(/class="set-group( sub)?"/g) || []).length === folds.length, '折叠组数量应为 ' + folds.length);
+  ['conn', 'grade', 'theme', 'lines'].forEach((f) => assert.ok(
     new RegExp('data-fold="' + f + '"[^>]*open').test(html), '组 ' + f + ' 应默认展开'));
-  ['model', 'recog', 'qch', 'zoom', 'installer', 'aidims'].forEach((f) => assert.ok(
+  ['adv', 'qch', 'zoom', 'installer', 'aidims'].forEach((f) => assert.ok(
     !new RegExp('data-fold="' + f + '"[^>]*open').test(html), '组 ' + f + ' 应默认收起'));
   // 演示通道下「模型与调用」「文字识别」整组不适用
   assert.ok(html.indexOf('data-demo-only') >= 0 && (html.match(/data-demo-only/g) || []).length === 2,
@@ -3620,6 +3620,38 @@ t('抄录提示词含增补/旁批归位规则，裁图带左右旁批条带', (
   assert.ok(vis.includes('const gutter = Math.min(64, Math.max(12, Math.round(w * 0.03)));'),
     '左右旁批条带按比例且钳制 12–64px');
   assert.ok(vis.includes('adaptive?64:8,adaptive?32:8'), '只放宽横向余量，纵向维持原状');
+});
+
+/* ---------------- 思考强度 + 接口布局重排（2.8.x） ---------------- */
+console.log('\n[思考强度 / 接口三卡]');
+t('思考强度：适配器、注入点、持久化、按题档全接线', () => {
+  const th = fs.readFileSync(path.join(ROOT, 'public', 'thinking.js'), 'utf8');
+  assert.ok(th.includes('detectStyle') && th.includes('thinkPatch'), '适配器文件缺核心函数');
+  const llm = fs.readFileSync(path.join(ROOT, 'src', 'llm.js'), 'utf8');
+  assert.ok(llm.includes("require('../public/thinking.js')"), 'llm.js 须接入适配器');
+  assert.ok(llm.includes('if (!Object.hasOwn(extraBody, k)) body[k] = v;'), '附加请求体手写的键不得被覆盖');
+  assert.ok(llm.includes('thinking.clean(config.thinking)'), '配置须清洗后使用');
+  const pl = fs.readFileSync(path.join(ROOT, 'src', 'pipeline.js'), 'utf8');
+  assert.ok(pl.includes("'maxRetries', 'thinking'"), '按题接入字段白名单须透传 thinking');
+  const pre = fs.readFileSync(path.join(ROOT, 'src', 'presets.js'), 'utf8');
+  assert.ok(pre.includes("thinking: { level: '', style: 'auto' }"), '默认通道须带思考默认值');
+  assert.ok(js.includes('thinking: window.WYThinking ? window.WYThinking.clean(raw.thinking)'), 'profile 清洗须保留 thinking');
+  assert.ok(js.includes('if (r.thinking) c.thinking = { level: r.thinking,'), '按题思考档覆盖要落到规则通道');
+  assert.ok(html.includes('id="cfgThinkLevel"') && html.includes('id="cfgThinkStyle"') && html.includes('id="thinkHint"'), '界面控件缺失');
+  assert.ok(html.includes('<script src="/thinking.js"></script>'), '浏览器端须加载适配器');
+});
+t('接口设置三卡：模型名进连接卡、程序员项收高级、policy 锚点迁移', () => {
+  assert.ok(html.indexOf('id="grpGrade"') >= 0 && html.indexOf('id="grpAdv"') >= 0, '新卡缺失');
+  assert.ok(html.indexOf('id="grpModel"') < 0 && html.indexOf('id="grpRecog"') < 0, '旧分组应已移除');
+  const conn = html.slice(html.indexOf('id="grpConn"'), html.indexOf('id="grpGrade"'));
+  assert.ok(conn.indexOf('id="cfgModel"') >= 0 && conn.indexOf('id="channelProfileBar"') >= 0,
+    '模型名称与接入存档都必须在①连接卡内');
+  assert.ok(conn.indexOf('cfgExtraBody') < 0, '附加请求体必须移出连接卡');
+  const adv = html.slice(html.indexOf('id="grpAdv"'), html.indexOf('</section>', html.indexOf('id="grpAdv"')));
+  assert.ok(adv.indexOf('id="qchFold"') >= 0 && adv.indexOf('id="cfgAuthType"') >= 0 && adv.indexOf('id="cfgTemperature"') >= 0,
+    '高级卡须收编鉴权/生成参数/按题接入');
+  const pol = fs.readFileSync(path.join(ROOT, 'public', 'policy.js'), 'utf8');
+  assert.ok(pol.includes("getElementById('grpAdv') || document.getElementById('grpModel')"), 'policy 锚点应改挂高级卡并留旧结构兜底');
 });
 
 /* ---------------- 跨页合并徽标移除（2.5.x） ---------------- */

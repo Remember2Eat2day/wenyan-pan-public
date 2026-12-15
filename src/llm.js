@@ -642,6 +642,22 @@ async function callPrimary(config, messages, opts, fallback) {
   // 核心字段始终以界面配置为准，附加参数只能补充其它字段
   const body = Object.assign({}, extraBody, coreBody);
 
+  // 2.8.x 思考强度：统一档位 → 各家参数适配器。
+  // 附加请求体里手写过的同名键一律不覆盖、不删除（手写的赢）；
+  // policy.reasoning（按接入的调度覆盖）在下方继续生效，优先级最高。
+  const thinking = require('../public/thinking.js');
+  const thinkCfg = thinking.clean(config.thinking);
+  if (thinkCfg.level) {
+    const style = thinkCfg.style !== 'auto' ? thinkCfg.style
+      : thinking.detectStyle(config.model, config.baseUrl || config.endpoint);
+    const tp = thinking.thinkPatch(thinkCfg.level, style);
+    Object.entries(tp.patch).forEach(([k, v]) => { if (!Object.hasOwn(extraBody, k)) body[k] = v; });
+    tp.strip.forEach((k) => { if (!Object.hasOwn(extraBody, k)) delete body[k]; });
+    if (tp.raiseMax && !Object.hasOwn(extraBody, 'max_tokens') && body.max_tokens) {
+      body.max_tokens = Math.max(Number(body.max_tokens) || 0, tp.raiseMax);
+    }
+  }
+
   if (policy.jsonMode) body.response_format = { type: 'json_object' };
   if (['low', 'medium', 'high'].includes(policy.reasoning)) body.reasoning_effort = policy.reasoning;
 

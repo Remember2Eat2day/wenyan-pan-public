@@ -427,7 +427,7 @@ function recognitionChannel(channel) {
 /** 允许按题覆盖的通道字段（白名单，其余全部继承主通道）。 */
 const QUESTION_CHANNEL_FIELDS = [
   'policy', 'channel', 'baseUrl', 'apiKey', 'model', 'endpoint', 'authType',
-  'extraHeaders', 'extraBody', 'temperature', 'maxTokens', 'timeoutMs', 'maxRetries'
+  'extraHeaders', 'extraBody', 'temperature', 'maxTokens', 'timeoutMs', 'maxRetries', 'thinking'
 ];
 const QUESTION_RULE_LIMIT = 20;
 /** 一份卷子最多拆成「主通道 + 4 个指定接入」共 5 次判分请求；超出部分的规则直接丢弃。 */

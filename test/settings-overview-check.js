@@ -122,26 +122,27 @@ class Cdp {
     renderSettingsSummaries();
     var pane = document.querySelector('.tab-pane[data-pane="api"]');
     var g = function(k){ var n = document.querySelector('.set-sum[data-sum="' + k + '"]'); return n ? n.textContent : null };
-    return { conn: g('conn'), model: g('model'), recog: g('recog'), qch: g('qch'),
+    return { conn: g('conn'), grade: g('grade'), adv: g('adv'), qch: g('qch'),
       hidden: Array.from(pane.querySelectorAll('.set-group')).filter(function(d){ return !d.open }).map(function(d){ return d.dataset.fold }) };
   })()`);
-  check('收起状态也能读到当前配置', sums.conn.indexOf('api.main.com') === 0 && sums.conn.indexOf('Key 已记住') > 0
-    && sums.model === 'MA · 两段 · 并发 3' && sums.recog.indexOf('云端模型') === 0
+  // 2.8.x 三卡布局：连接（含模型名）与判分方式常开；高级收起并计数非默认项（种子并发 3≠默认 2）
+  check('收起状态也能读到当前配置', sums.conn.indexOf('api.main.com') === 0 && sums.conn.indexOf('MA') > 0
+    && sums.conn.indexOf('Key 已记住') > 0
+    && sums.grade === '两段判分 · 云端识别 · 思考跟随默认' && sums.adv === '已自定义 1 项'
     && sums.qch.indexOf('关') === 0, sums);
-  check('非默认组保持收起', sums.hidden.join(',') === 'model,recog,qch', sums);
+  check('非默认组保持收起', sums.hidden.join(',') === 'adv,qch', sums);
 
   const live = await cdp.eval(`(function(){
     var i = document.querySelector('#cfgModel');
     i.value = 'qwen3-vl:8b'; i.dispatchEvent(new Event('input', { bubbles:true }));
     i.dispatchEvent(new Event('change', { bubbles:true }));
-    var c = document.querySelector('#cfgConcurrency');
-    c.value = '6'; c.dispatchEvent(new Event('input', { bubbles:true }));
-    c.dispatchEvent(new Event('change', { bubbles:true }));
     var p = document.querySelector('#cfgPassMode');
     p.value = 'single'; p.dispatchEvent(new Event('change', { bubbles:true }));
-    return document.querySelector('.set-sum[data-sum="model"]').textContent;
+    return { conn: document.querySelector('.set-sum[data-sum="conn"]').textContent,
+      grade: document.querySelector('.set-sum[data-sum="grade"]').textContent };
   })()`);
-  check('摘要跟着输入实时变', live === 'qwen3-vl:8b · 单次调用 · 并发 6', live);
+  check('摘要跟着输入实时变', live.conn.indexOf('qwen3-vl:8b') > 0
+    && live.grade === '单次调用 · 云端识别 · 思考跟随默认', live);
   const qchSum = await cdp.eval(`(function(){
     var p = document.querySelector('#cfgPassMode'); p.value = 'two-pass'; p.dispatchEvent(new Event('change', { bubbles:true }));
     state.questionChannel = { enabled:true, rules:[{ qid:'16', profileId:'cpX', name:'本地' }, { qid:'', profileId:'' }] };
@@ -154,16 +155,16 @@ class Cdp {
   const demo = await cdp.eval(`(function(){
     document.querySelector('#channelSeg .seg-btn[data-channel="demo"]').click();
     var g = function(k){ var n = document.querySelector('.set-group[data-fold="' + k + '"]'); return n ? { hidden: n.hidden, sum: (n.querySelector('.set-sum')||{}).textContent } : null };
-    return { model: g('model'), recog: g('recog'), conn: g('conn'), qch: g('qch'),
+    return { grade: g('grade'), adv: g('adv'), conn: g('conn'), qch: g('qch'),
       customHidden: document.querySelector('#customFields').classList.contains('hidden') };
   })()`);
-  check('演示通道隐藏「模型与调用」「文字识别」两组', demo.model.hidden === true && demo.recog.hidden === true && demo.customHidden, demo);
+  check('演示通道隐藏「判分方式」「高级设置」两组', demo.grade.hidden === true && demo.adv.hidden === true && demo.customHidden, demo);
   check('连接摘要改说演示通道', demo.conn.sum.indexOf('演示通道') === 0, demo.conn);
   check('按题接入摘要提示不生效', demo.qch.sum.indexOf('演示通道下不生效') > 0, demo.qch);
   await cdp.eval('(function(){ document.querySelector(\'#channelSeg .seg-btn[data-channel="custom"]\').click(); return 1 })()');
   await sleep(200);
   const back = await cdp.eval(`(function(){
-    return { model: document.querySelector('.set-group[data-fold="model"]').hidden,
+    return { model: document.querySelector('.set-group[data-fold="grade"]').hidden,
       conn: document.querySelector('.set-sum[data-sum="conn"]').textContent };
   })()`);
   check('切回自定义接口两组恢复', back.model === false && back.conn.indexOf('api.main.com') === 0, back);
@@ -218,7 +219,7 @@ class Cdp {
   check('流程卡第 1 步跳到接口页签', jump.module === 'settings' && jump.pane === 'api', jump);
 
   const focus = await cdp.eval(`(function(){
-    document.querySelector('.set-group[data-fold="model"]').open = false;
+    document.querySelector('.set-group[data-fold="adv"]').open = false;
     state.channel.model = ''; state.channel.baseUrl = '';
     switchModule('grading');
     openChannelSettings();
@@ -233,6 +234,7 @@ class Cdp {
       'cfgEndpoint','cfgExtraHeaders','cfgExtraBody','cfgTemperature','cfgMaxTokens','cfgTimeout','cfgRetries',
       'cfgConcurrency','cfgPassMode','cfgRecognitionEngine','cfgRecogCompat','recogChannel','cfgRecogBaseUrl',
       'cfgRecogApiKey','cfgRecogModel','qchFold','qchEnabled','qchRules','btnQchAdd','btnTestModel','channelNotice',
+      'cfgThinkLevel','cfgThinkStyle','thinkHint',
       'themeSeg','accentSwatches','cfgAccentColor','btnAccentReset','zoomBlock','zoomModeSeg','zoomTiers',
       'btnZoomResetAuto','installerCard','cfgUpdateUrl','btnCheckUpdate','cfgPassLine','cfgExcellentLine',
       'cfgWeakThreshold','cfgMinQuestions','aiDimsSubject','aiDimsList','btnAiDimsReset','workflowFlow'];
@@ -247,7 +249,7 @@ class Cdp {
     });
     return { missing: missing, dup: dup, heights: heights, view: window.innerHeight };
   })()`);
-  check('47 个关键控件都在页面上', audit.missing.length === 0, audit.missing);
+  check('50 个关键控件都在页面上', audit.missing.length === 0, audit.missing);
   check('每个页签都渲染出来且在一屏之内', ['api', 'look', 'stats', 'flow']
     .every((p) => audit.heights[p] > 120 && audit.heights[p] < audit.view), audit.heights);
 

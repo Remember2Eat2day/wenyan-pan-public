@@ -4,7 +4,9 @@
     "cfgColumnSensitivity",
     "btnRedetect",
     "cfgColumnMode",
-    "cfgColumnMaxDim"
+    "cfgColumnMaxDim",
+    "grpModel",
+    "grpRecog"
   ],
   "ids": [
     "accentName",

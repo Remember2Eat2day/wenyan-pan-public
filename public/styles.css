@@ -1516,6 +1516,12 @@ body.printing-cards #wallpaper, body.printing-cards #wallDim { display: none !im
 /* 1.4.3 三条左基线 86（页签栏）/ 120（折叠组框）/ 132（组内标题与内容）：
    折叠组在 1.4 去掉了 1px 描边，原来 11px 内缩少了 1px，补到 12 才对得上。 */
 .set-body { padding: 10px 12px 12px; }
+/* 2.8.x 高级设置分组小标题与嵌套折叠 */
+.adv-h { margin: 12px 0 6px; font-size: var(--fs-tag); font-weight: var(--fw-semibold); color: var(--text-3); letter-spacing: .04em; }
+.adv-h:first-child { margin-top: 0; }
+.set-group.sub { border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; box-shadow: none; }
+.set-group.sub summary { padding: 8px 10px; }
+.set-group.sub .set-body { padding: 4px 10px 10px; }
 /* 组内单列通栏后，短数值框与色号控件不能跟着拉到 980px */
 .set-body input[type=number] { max-width: 168px; }
 .set-body input[type=color] { width: 96px; height: 32px; padding: 2px; }
@@ -2415,6 +2421,8 @@ input[type="text"], input[type="number"], select, textarea { border-radius: var(
 .qch-idx { flex: 0 0 auto; width: 18px; font-size: var(--fs-caption); color: var(--text-3); text-align: right; }
 .qch-qid { flex: 0 0 96px; min-width: 0; }
 .qch-profile { flex: 1 1 auto; min-width: 0; }
+/* 2.8.x 按题思考档：窄下拉，不参与自适应 */
+.qch-think { flex: 0 0 auto; width: auto; font-size: var(--fs-tag); padding: 4px 22px 4px 8px; }
 .qch-del { flex: 0 0 auto; opacity: .55; }
 .qch-del:hover { opacity: 1; }
 .qch-row:has(input:disabled), .qch-row:has(select:disabled) { opacity: .62; }
