@@ -194,13 +194,13 @@ class Cdp {
     parsed.rows[5].every((x) => x === null || x === ''), { rows: parsed.rows.length });
   check('横向 A4 + 按宽度缩放到一页宽（页面视图不溢出）',
     parsed.orient === 'landscape' && parsed.fitW === '1' && parsed.fitH === '0' && parsed.fitToPage === true, parsed);
-  check('页边距四周压紧：左右 0.25in、上下 0.3in（用户拍板）',
-    Math.abs(parsed.mL - 0.25) < 1e-6 && Math.abs(parsed.mR - 0.25) < 1e-6 &&
-    Math.abs(parsed.mT - 0.3) < 1e-6 && Math.abs(parsed.mB - 0.3) < 1e-6,
+  check('页边距四周压紧：四边 0.2in（每页 4 人的压缩版）',
+    Math.abs(parsed.mL - 0.2) < 1e-6 && Math.abs(parsed.mR - 0.2) < 1e-6 &&
+    Math.abs(parsed.mT - 0.2) < 1e-6 && Math.abs(parsed.mB - 0.2) < 1e-6,
     { mL: parsed.mL, mR: parsed.mR, mT: parsed.mT, mB: parsed.mB });
   check('冻结表头+姓名列', parsed.freeze === 'B2', parsed);
   check('表头加粗且换行', parsed.hdrBold === true && parsed.hdrWrap === true, parsed);
-  check('数据行有按内容估算的行高，间距行固定窄高', typeof parsed.h2 === 'number' && parsed.h2 >= 20 && parsed.h3 === 10, { h2: parsed.h2, h3: parsed.h3 });
+  check('数据行有按内容估算的行高，间距行固定窄高', typeof parsed.h2 === 'number' && parsed.h2 >= 20 && parsed.h3 === 6, { h2: parsed.h2, h3: parsed.h3 });
   const rowA = parsed.rows[1];
   check('客观/主观小计可核对：总分=客观+主观',
     /^\d+(\.\d+)?\/\d+$/.test(String(rowA[2])) && /^\d+(\.\d+)?\/\d+$/.test(String(rowA[3])) &&

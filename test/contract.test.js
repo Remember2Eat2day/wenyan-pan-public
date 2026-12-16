@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /**
  * 前后端契约静态检查：node test/contract.test.js
@@ -525,15 +525,21 @@ t('评分明细导出：无教师建议列 + 得分点明细按大题号分行',
   assert.ok(js.indexOf('headerRows: 1, headerStyle: 3') >= 0, '评分明细应为单行表头+独立表头样式（2.8.x 改版）');
   assert.ok(js.indexOf("orientation: 'landscape'") >= 0 && js.indexOf('fitToWidth: 1') >= 0,
     '评分明细须横向 A4 并按宽度缩放到一页宽（页面视图不超页边）');
-  assert.ok(js.indexOf('margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.15, footer: 0.15 }') >= 0,
-    '评分明细页边距应为四周压紧：左右 0.25in、上下 0.3in（用户拍板）');
-  assert.ok(js.indexOf('(11.69 - 0.5) * 96') >= 0 && js.indexOf('(8.27 - 0.6) * 96') >= 0,
+  assert.ok(js.indexOf('margins: { left: 0.2, right: 0.2, top: 0.2, bottom: 0.2, header: 0.1, footer: 0.1 }') >= 0,
+    '评分明细页边距应为四周 0.2in（每页 4 人的压缩版）');
+  assert.ok(js.indexOf('(11.69 - 0.4) * 96') >= 0 && js.indexOf('(8.27 - 0.4) * 96') >= 0,
     '可印宽/高须跟着边距同步，手动分页才不越界');
   assert.ok(js.indexOf('const CUT_W') < 0 && js.indexOf('mkGaps') < 0, '列间不留空白列（用户拍板：只留行距）');
   assert.ok(js.indexOf('rows.push(head.map((h) => ({ v: h, s: 3 })));') >= 0, '每个学生块须重复表头行');
-  assert.ok(js.indexOf('const GAP_H = 10;') >= 0 && js.indexOf("rows.push(columns.map(() => ({ v: '', s: 0 })));") >= 0,
+  assert.ok(js.indexOf('const GAP_H = 6;') >= 0 && js.indexOf('const HEADER_H = 26;') >= 0 && js.indexOf("rows.push(columns.map(() => ({ v: '', s: 0 })));") >= 0,
     '学生块之间须留间距行（行距）');
   assert.ok(js.indexOf('rowBreaks: rowBreaksOf(d)') >= 0, '学生块之间须按高度分页，避免块被页界线劈开');
+  assert.ok(js.indexOf('const PER_PAGE = 4;') >= 0 && js.indexOf('cnt >= PER_PAGE || used + blockPx > printableHpx') >= 0,
+    '每页最多 4 位学生（按高度+人数双闸手动分页）');
+  assert.ok(js.indexOf('const DETAIL_W = 60;') >= 0 && js.indexOf('lines * 13 + 4') >= 0 && js.indexOf('Math.min(108, Math.max(20, dataH))') >= 0,
+    '明细列加宽到 60 少折行、行高公式压缩并封顶 108');
+  assert.ok(js.indexOf('sDetail = 6;') >= 0 && fs.readFileSync(path.join(ROOT, 'public', 'xlsx.js'), 'utf8').indexOf('<sz val="9"/>') >= 0,
+    '超长明细须有 9pt 样式兜底');
   assert.ok(js.indexOf("'客观题', '主观题', '总分'") >= 0 && js.indexOf("'得分点明细'") >= 0,
     '2.8.x 结构：客观/主观小计列可核对总分，得分点明细合并单列按题分行');
   assert.ok(js.indexOf('const majorOf = (qid) =>') >= 0 && js.indexOf('majorOf(r.qid)') >= 0,

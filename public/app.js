@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
  * 文砚判 · 前端工作台
  * ============================================================ */
 
@@ -16037,7 +16037,8 @@ async function exportScoreDetail() {
       .map(([base, parts]) => base + '：' + parts.join('；'));
   };
   const hasDetail = people.some((p) => detailLinesOf(p).length);
-  const DETAIL_W = 46;
+  // 2.8.x 压缩版：明细列 46→60 减少折行；其余列略收，让总宽仍在可印宽内（fitToWidth 兜底）
+  const DETAIL_W = 60;
 
   const head = ['姓名', '班级', '客观题', '主观题', '总分'];
   qCols.forEach((q) => head.push(String(q.id) + '\n' + pointsOf(q.key) + '分'));
@@ -16048,9 +16049,10 @@ async function exportScoreDetail() {
      · 每个学生一个「表头行 + 数据行 + 间距行」小块：裁剪后每份都带完整表头
      · 只留块间行距（10 高的空行），列之间不加空白列（用户拍板）
      · 按估算的缩放后高度在学生块之间手动分页，避免表头与数据被页界线劈开 */
-  const GAP_H = 10;
-  const contentCols = [{ width: 10 }, { width: 6.5 }, { width: 9 }, { width: 9 }, { width: 7 }];
-  qCols.forEach(() => contentCols.push({ width: 7.5 }));
+  const GAP_H = 6;
+  const HEADER_H = 26;
+  const contentCols = [{ width: 9 }, { width: 5.5 }, { width: 7.5 }, { width: 7.5 }, { width: 6 }];
+  qCols.forEach(() => contentCols.push({ width: 7.1 }));
   if (hasDetail) contentCols.push({ width: DETAIL_W });
   const columns = contentCols;
 
@@ -16077,11 +16079,19 @@ async function exportScoreDetail() {
         const r = byNum.get(q.key);
         row.push({ v: !r || incomplete || window.WYReports?.issue(r) ? '' : Number(r.score) || 0, s: 2 });
       });
-      if (hasDetail) row.push({ v: details, s: 4 });
+      let sDetail = 4;
       const lines = Math.max(linesFor(details, DETAIL_W), 1);
-      const dataH = Math.min(170, Math.max(20, lines * 14 + 6));
+      let dataH = lines * 13 + 4;
+      // 超长明细：先用 9pt 小字号承接，再按 108pt 封顶，保证 4 人/页不被撑破
+      if (dataH > 108) {
+        sDetail = 6;
+        const l2 = Math.max(linesFor(details, Math.round(DETAIL_W * 10 / 9)), 1);
+        dataH = l2 * 12 + 3;
+      }
+      if (hasDetail) row.push({ v: details, s: sDetail });
+      dataH = Math.min(108, Math.max(20, dataH));
       rows.push(head.map((h) => ({ v: h, s: 3 })));
-      heights.push(30);
+      heights.push(HEADER_H);
       rows.push(row);
       heights.push(dataH);
       rows.push(columns.map(() => ({ v: '', s: 0 })));
@@ -16098,23 +16108,24 @@ async function exportScoreDetail() {
   const scoreData = buildRows(byScore);
   const classData = buildRows(sortPeopleByClass(people));
 
-  // A4 横向：29.7×21cm；页边距四周压紧：左右 0.25in、上下 0.3in（页眉/页脚 0.15in，用户拍板）。
+  // A4 横向：29.7×21cm；为「每页 4 人」再压边距：四周 0.2in（页眉/页脚 0.1in）。
   // 按宽度缩放一页宽，宽度绝不溢出；可印高按同一组边距算，手动分页才不越界。
   const PAGE = {
     orientation: 'landscape', paperSize: 9, fitToWidth: 1, fitToHeight: 0, center: true,
-    margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.15, footer: 0.15 }
+    margins: { left: 0.2, right: 0.2, top: 0.2, bottom: 0.2, header: 0.1, footer: 0.1 }
   };
-  const printableWpx = (11.69 - 0.5) * 96;   // A4 横向可印宽度（像素）＝11.19in
-  const printableHpx = (8.27 - 0.6) * 96;    // A4 横向可印高度（像素）＝7.67in
+  const printableWpx = (11.69 - 0.4) * 96;   // A4 横向可印宽度（像素）＝11.29in
+  const printableHpx = (8.27 - 0.4) * 96;    // A4 横向可印高度（像素）＝7.87in
   const totalWpx = columns.reduce((s, c) => s + c.width * 7 + 5, 0);
   const scale = Math.min(1, printableWpx / totalWpx);
+  const PER_PAGE = 4;
   const rowBreaksOf = (d) => {
     const out2 = [];
-    let used = 0;
+    let used = 0, cnt = 0;
     d.blocks.forEach((dh, bi) => {
-      const blockPx = (30 + dh + GAP_H) * 4 / 3 * scale;
-      if (bi > 0 && used + blockPx > printableHpx) { out2.push(bi * 3); used = 0; }
-      used += blockPx;
+      const blockPx = (HEADER_H + dh + GAP_H) * 4 / 3 * scale;
+      if (bi > 0 && (cnt >= PER_PAGE || used + blockPx > printableHpx)) { out2.push(bi * 3); used = 0; cnt = 0; }
+      used += blockPx; cnt++;
     });
     return out2;
   };
