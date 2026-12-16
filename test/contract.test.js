@@ -1968,7 +1968,8 @@ t('评阅情况检索与流程按钮醒目化：姓名筛选、识别题号状�
   assert.ok(js.indexOf('function sheetSearchKeyword()') >= 0
     && js.indexOf('function visibleSheetGroups()') >= 0, '需有独立检索与筛选函数');
   const list = js.slice(js.indexOf('function renderSheetList()'), js.indexOf('function activeFile()'));
-  assert.ok(list.indexOf('const shown = visibleSheetGroups()') >= 0
+  assert.ok(list.indexOf('const shownAll = visibleSheetGroups()') >= 0
+    && list.indexOf("const shown = sheetFilterMode === 'low'") >= 0
     && list.indexOf('shown.forEach((g) => {') >= 0, '列表必须按检索结果（份）渲染');
   assert.ok(list.indexOf('没有匹配的答题卡') >= 0, '需有明确的无结果提示');
   assert.ok(list.indexOf('匹配 ${shown.length} 份') >= 0, '需显示当前匹配份数');
@@ -3023,7 +3024,7 @@ t('学段字段、白名单与前后端清单一致', () => {
   presets.SUBJECTS.forEach((s) => assert.ok(frontSubjects.indexOf("'" + s + "'") >= 0, '前端 SUBJECTS 缺少：' + s));
   assert.ok(js.indexOf("const STAGES = ['初中', '高中']") >= 0, '前端 STAGES 常量缺失');
   assert.ok(js.indexOf("subject: '', stage: ''") >= 0, 'state.grading 默认值需含 subject 与 stage');
-  assert.ok(js.indexOf("grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '' }") >= 0,
+  assert.ok(js.indexOf("grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '', rereadThreshold: 0.75, rereadAuto: true }") >= 0,
     'state 默认 grading 未带 stage');
   // 白名单外一律归零（含伪造长文本 / 提示词注入尝试）
   assert.deepStrictEqual(presets.normalizeScope({ subject: '化学', stage: '高中' }), { subject: '化学', stage: '高中' });

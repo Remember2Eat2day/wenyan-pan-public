@@ -29,8 +29,11 @@ test('gradingSnapshot 含总体说明及所有判分字段', () => {
   });
   const g = app.gradingSnapshot();
   assert.deepStrictEqual(Object.keys(g).sort(), [
-    'confidenceThreshold', 'ignoreRedInk', 'materials', 'notes', 'questionChannels', 'questions', 'rounding', 'stage', 'subject'
+    'confidenceThreshold', 'ignoreRedInk', 'materials', 'notes', 'questionChannels', 'questions', 'rounding', 'stage', 'subject',
+    'rereadThreshold', 'rereadAuto'
   ].sort(), 'grading 段字段集不符：' + Object.keys(g).join(','));
+  assert.strictEqual(g.rereadThreshold, 0.75, '阈值默认 0.75');
+  assert.strictEqual(g.rereadAuto, true, '自动重读默认开');
 });
 
 test('ignoreRedInk 从 state.image 进快照（校准载荷的关键修复）', () => {

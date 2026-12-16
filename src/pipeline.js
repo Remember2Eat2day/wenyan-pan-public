@@ -1068,23 +1068,24 @@ const REREAD_CONF_THRESHOLD = 0.75;
 const REREAD_MAX_PER_SHEET = 8;
 
 /** 识别结果是否值得回炉重读：置信度低、note 提到看不清、或答案里有 □。 */
-function needsReread(r) {
+function needsReread(r, threshold) {
   if (!r || r.blankSkipped) return false;
   if (r.failed) return true;
   // 空答案（空白区）不重读：兼容模式/常规模式对空白都会给 confidence 0，别让空白触发重读请求
   if (!String(r.answer || '').trim()) return false;
-  if ((Number(r.confidence) || 0) < REREAD_CONF_THRESHOLD) return true;
+  const th = Number.isFinite(Number(threshold)) && Number(threshold) > 0 ? Number(threshold) : REREAD_CONF_THRESHOLD;
+  if ((Number(r.confidence) || 0) < th) return true;
   if (r.note && /模糊|涂改|不清|无法辨认|潦草|□/.test(String(r.note))) return true;
   if (String(r.answer || '').indexOf('□') >= 0) return true;
   return false;
 }
 
 /** A+B：对低置信度区域用增强图重读一次（由 analyzeSheet 在识别完成后调用）。 */
-async function rereadLowConfidenceRegions({ regResults, regions, channel, subject = '', stage = '', ignoreRedInk = false, logger = () => {}, signal = null, chat = callChat }) {
+async function rereadLowConfidenceRegions({ regResults, regions, channel, subject = '', stage = '', ignoreRedInk = false, logger = () => {}, signal = null, threshold = REREAD_CONF_THRESHOLD, chat = callChat }) {
   const results = Array.isArray(regResults) ? regResults : [];
   const stat = { candidates: 0, tried: 0, changed: 0 };
   if (!channel || channel.channel === 'demo') return stat;
-  const cand = results.filter(needsReread).slice()
+  const cand = results.filter((r) => needsReread(r, threshold)).slice()
     .sort((a, b) => (Number(a.confidence) || 0) - (Number(b.confidence) || 0))
     .slice(0, REREAD_MAX_PER_SHEET);
   stat.candidates = cand.length;
@@ -1539,15 +1540,17 @@ async function analyzeSheet(params) {
       }
       // 2.9.x A：低置信度区域用增强图（前端 crop 时附带的 rereadDataUrl）重读一次。
       // 单次调用模式（joint 已把判分一起做掉）不重读，避免文本与已出分数不同步；本地 OCR 引擎也不走云端重读。
-      if (!joint && channel.channel !== 'demo' && channel.recognitionEngine !== 'local' && channel.rereadLowConfidence !== false) {
+      const rereadThreshold = (() => { const v = Number(grading.rereadThreshold); return Number.isFinite(v) && v > 0 ? Math.min(1, v) : REREAD_CONF_THRESHOLD; })();
+      if (!joint && channel.channel !== 'demo' && channel.recognitionEngine !== 'local' &&
+          channel.rereadLowConfidence !== false && grading.rereadAuto !== false) {
         try {
           const rrChan = channel.passMode === 'single' ? channel : recognitionChannel(channel);
           const rrStat = await rereadLowConfidenceRegions({
             regResults, regions, channel: rrChan, subject, stage, ignoreRedInk,
-            logger: pushLog, signal
+            logger: pushLog, signal, threshold: rereadThreshold
           });
           if (rrStat.candidates) {
-            pushLog('低置信度重读：候选 ' + rrStat.candidates + ' 块（置信度<0.75 或有看不清提示），已重读 ' +
+            pushLog('低置信度重读：候选 ' + rrStat.candidates + ' 块（置信度<' + rereadThreshold + ' 或有看不清提示），已重读 ' +
               rrStat.tried + ' 块，' + rrStat.changed + ' 块文本有差异');
           }
         } catch (e) {

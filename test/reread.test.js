@@ -19,6 +19,12 @@ test('needsReread：低置信 / note 看不清 / 含 □ / 失败 才重读', ()
   assert.equal(P.needsReread({ confidence: 0, answer: '', blankSkipped: true }), false);
 });
 
+test('阈值可配：needsReread 用传入阈值（高级设置 0–1）', () => {
+  assert.equal(P.needsReread({ confidence: 0.6, answer: 'x' }, 0.5), false);
+  assert.equal(P.needsReread({ confidence: 0.6, answer: 'x' }, 0.7), true);
+  assert.equal(P.needsReread({ confidence: 0.6, answer: 'x' }, 0.6), false);
+});
+
 test('重读提示词：带第一次抄录、要求重新辨认、不许猜', () => {
   const m = buildRegionRereadMessages({
     region: { qid: '16（1）', dataUrl: 'data:x', rereadDataUrl: 'data:y' },

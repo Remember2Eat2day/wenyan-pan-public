@@ -66,7 +66,7 @@ const state = {
   // 按题号指定判分接入（1.3.1，进阶项）：{ enabled, rules:[{ qid, profileId }] }
   // 只存题号与存档 id，不复制地址和 Key；单独一个 localStorage 键，不进设置导出。
   questionChannel: { enabled: false, rules: [] },
-  grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '' },
+  grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '', rereadThreshold: 0.75, rereadAuto: true },
   // 统计口径（学情稿 S3）：四个阈值 + 直方图桶数，独立于 channel，持久化在 settings.v1 的 stats 字段。
   stats: { passLine: 0.6, excellentLine: 0.85, weakThreshold: 0.6, minQuestions: 2, histBuckets: 6 },
   // AI 建议评价维度（按科目，老师可自定义）：独立持久化到 aidims.v1，不混进 channel/settings 主对象。
@@ -10582,6 +10582,8 @@ function applyArchivedSnapshot(manifest) {
   // 经 normalizeAssistantState 走同一套清洗规则，保证字段与条数上限一致。
   state.assistant.drafts = normalizeAssistantState({ drafts: snap.assistantDrafts || [] }).drafts;
   setVal('#cfgThreshold', state.grading.confidenceThreshold);
+  setVal('#cfgRereadThreshold', rereadThresholdValue());
+  if (doc.querySelector('#cfgRereadAuto')) doc.querySelector('#cfgRereadAuto').checked = state.grading.rereadAuto !== false;
   setVal('#cfgSubject', state.grading.subject || '');
   setVal('#cfgStage', state.grading.stage || '');
   setVal('#cfgRounding', state.grading.rounding);
@@ -11182,6 +11184,50 @@ function sheetSearchKeyword() {
   const search = $('#sheetNameSearch');
   return search && search.value ? search.value.trim().toLowerCase() : '';
 }
+/** 2.9.x 低置信度重读阈值（高级设置，0–1，默认 0.75）。 */
+function rereadThresholdValue() {
+  const v = Number(state.grading.rereadThreshold);
+  return Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0.75;
+}
+/** 答题卡列表「低置信度答卷」筛选 + 标签，只读现有结果，不调用模型；口径与后端 needsReread 一致。 */
+let sheetFilterMode = 'all';
+function lowConfHitsOfGroup(g) {
+  const res = groupResult(g);
+  const rows = res && (Array.isArray(res.results) && res.results.length ? res.results : (Array.isArray(res.items) ? res.items : []));
+  if (!rows || !rows.length) return [];
+  const th = rereadThresholdValue();
+  return rows.filter((r) => {
+    if (!r) return false;
+    if (r.failed) return true;
+    const ans = String(r.studentAnswer !== undefined ? r.studentAnswer : (r.answer || '')).trim();
+    if (!ans) return false;
+    const conf = r.confidence;
+    if (conf !== null && conf !== undefined && Number.isFinite(Number(conf)) && Number(conf) < th) return true;
+    if (/模糊|涂改|不清|无法辨认|潦草|□/.test(String(r.note || ''))) return true;
+    if (ans.indexOf('□') >= 0) return true;
+    return false;
+  });
+}
+/** 「重阅低置信度答卷」：只对当前筛选到的低置信度答卷整份重新识别并判分（独立入口，不与其他阅卷按钮混用）。 */
+async function rereadLowConfidenceSheets() {
+  if ((state.runStage || 'idle') !== 'idle') { toast('正在阅卷中，请等结束或停止后再重阅', 'warn'); return; }
+  const targets = buildAllGroups().filter((g) => lowConfHitsOfGroup(g).length > 0);
+  if (!targets.length) { toast('当前没有低置信度答卷', 'warn'); return; }
+  if (!window.confirm('将把当前 ' + targets.length + ' 份低置信度答卷整份重新识别并判分（重新调用模型，消耗额度）。\n\n只重做这些答卷，其他答卷不动。是否继续？')) return;
+  let done = 0;
+  for (const g of targets) {
+    if ((state.runStage || 'idle') !== 'idle') break;
+    const job = runGrading(g.id);
+    await new Promise((r) => setTimeout(r, 0));
+    const ctrl = state.runAbort;
+    await job;
+    if (!ctrl) break; // 未真正开跑（接口缺字段 / 演示通道取消 / 锁定等提前返回）
+    if (ctrl.signal && ctrl.signal.aborted) break;
+    done++;
+  }
+  toast('低置信度答卷重阅结束：已处理 ' + done + ' / ' + targets.length + ' 份', 'ok', 5000);
+}
+
 function identityTextOfGroup(group) {
   const res = groupResult(group);
   return [
@@ -11234,15 +11280,36 @@ function renderSheetList() {
 
   const regCount = groups.filter(g => regionsForGroup(g).length).length;
   const kw = sheetSearchKeyword();
-  const shown = visibleSheetGroups();
+  const lowAll = groups.filter((g) => lowConfHitsOfGroup(g).length > 0);
+  const shownAll = visibleSheetGroups();
+  const shown = sheetFilterMode === 'low' ? shownAll.filter((g) => lowConfHitsOfGroup(g).length > 0) : shownAll;
+  // 2.9.x 筛选条 / 低置信度横幅 / 独立重阅按钮
+  if ($('#sheetFilterRow')) $('#sheetFilterRow').hidden = !state.files.length;
+  if ($('#sheetFilterAll')) $('#sheetFilterAll').classList.toggle('on', sheetFilterMode !== 'low');
+  if ($('#sheetFilterLow')) $('#sheetFilterLow').classList.toggle('on', sheetFilterMode === 'low');
+  if ($('#sheetFilterAllCount')) $('#sheetFilterAllCount').textContent = String(sheetCount);
+  if ($('#sheetFilterLowCount')) $('#sheetFilterLowCount').textContent = String(lowAll.length);
+  const lowBanner = $('#lowConfBanner');
+  if (lowBanner) {
+    lowBanner.hidden = !(state.files.length && sheetFilterMode === 'low');
+    if (!lowBanner.hidden) {
+      if ($('#lowConfTitle')) $('#lowConfTitle').textContent = '低置信度答卷 ' + lowAll.length + ' 份';
+      if ($('#lowConfThreshold')) $('#lowConfThreshold').textContent = String(rereadThresholdValue());
+      const rbtn = $('#btnRereadLowConf');
+      if (rbtn) {
+        rbtn.textContent = '重阅低置信度答卷（' + lowAll.length + ' 份）';
+        rbtn.disabled = (state.runStage || 'idle') !== 'idle' || !lowAll.length;
+      }
+    }
+  }
   $('#cardsHint').textContent = state.files.length
     ? `共 ${state.files.length} 张图片 · ${sheetCount} 份答题卡` +
       (regCount ? ` · ${regCount} 份按区域识别` : '') +
-      (kw ? ` · 匹配 ${shown.length} 份` : '')
+      (kw || sheetFilterMode === 'low' ? ` · 匹配 ${shown.length} 份` : '')
     : '尚未导入图片';
   if (!state.files.length || !shown.length) {
     box.appendChild(el('div', 'empty', state.files.length
-      ? '没有匹配的答题卡，请换个姓名 / 班级 / 文件名，或清空搜索框'
+      ? (sheetFilterMode === 'low' ? '当前没有低置信度答卷（阈值 ' + rereadThresholdValue() + '）' : '没有匹配的答题卡，请换个姓名 / 班级 / 文件名，或清空搜索框')
       : '上传答题卡后将在这里显示列表'));
     renderSourceWarnings();
     renderIntakeGallery();
@@ -11278,6 +11345,11 @@ function renderSheetList() {
     sub.appendChild(el('span', 'badge ' + badgeClass, badgeText));
     if (g.files.length > 1) {
       sub.appendChild(el('span', 'badge page', `共 ${g.files.length} 页`));
+    }
+    const lowHits = lowConfHitsOfGroup(g);
+    if (lowHits.length) {
+      const confs = lowHits.map((r) => Number(r.confidence)).filter((n) => Number.isFinite(n)).sort((a, b) => a - b).slice(0, 2);
+      sub.appendChild(el('span', 'badge lowconf', '低置信度 ' + lowHits.length + ' 块' + (confs.length ? ' · ' + confs.map((n) => n.toFixed(2)).join(' / ') : '')));
     }
     if (g.files.some((f) => f.dataUrl && !f.sourceFile && !f._srcInfo)) {
       sub.appendChild(el('span', 'badge missing-src', '原图缺失'));
@@ -14581,6 +14653,9 @@ function gradingSnapshot(opts) {
     subject: state.grading.subject || '',
     stage: state.grading.stage || '',
     ignoreRedInk: !!state.image.ignoreRedInk,
+    // 2.9.x 低置信度重读阈值 / 自动重读开关（高级设置）
+    rereadThreshold: rereadThresholdValue(),
+    rereadAuto: state.grading.rereadAuto !== false,
     questionChannels: o.questionChannels != null ? o.questionChannels : resolveQuestionChannels().rules
   };
 }
@@ -16364,6 +16439,20 @@ function bindEvents() {
     state.grading.confidenceThreshold = Number(e.target.value);
     saveSettings();
   });
+  // 2.9.x 低置信度重读阈值 / 自动重读开关（高级设置）
+  if ($('#cfgRereadThreshold')) $('#cfgRereadThreshold').addEventListener('change', (e) => {
+    let v = Number(e.target.value);
+    if (!Number.isFinite(v) || v <= 0) v = 0.75;
+    v = Math.min(1, Math.max(0.05, v));
+    state.grading.rereadThreshold = v;
+    e.target.value = String(v);
+    saveSettings();
+    renderSheetList();
+  });
+  if ($('#cfgRereadAuto')) $('#cfgRereadAuto').addEventListener('change', (e) => {
+    state.grading.rereadAuto = !!e.target.checked;
+    saveSettings();
+  });
   $('#cfgSubject').addEventListener('change', (e) => {
     state.grading.subject = SUBJECTS.indexOf(String(e.target.value || '').trim()) >= 0 ? e.target.value.trim() : '';
     saveSettings();
@@ -17230,6 +17319,10 @@ function bindEvents() {
   if (sheetNameSearch) {
     sheetNameSearch.addEventListener('input', debounce(() => renderSheetList(), 200));
   }
+  // 2.9.x 低置信度答卷筛选 / 独立「重阅低置信度答卷」按钮
+  if ($('#sheetFilterAll')) $('#sheetFilterAll').addEventListener('click', () => { sheetFilterMode = 'all'; renderSheetList(); });
+  if ($('#sheetFilterLow')) $('#sheetFilterLow').addEventListener('click', () => { sheetFilterMode = 'low'; renderSheetList(); });
+  if ($('#btnRereadLowConf')) $('#btnRereadLowConf').addEventListener('click', () => rereadLowConfidenceSheets());
   // 预览区页条（2.2.3）：拆并按钮
   const btnSplitPage = $('#btnSplitPage');
   if (btnSplitPage) btnSplitPage.addEventListener('click', splitActivePageFromSheet);
@@ -17501,6 +17594,8 @@ async function init() {
     fillChannelForm();
     updateChannelSummary();
     $('#cfgThreshold').value = state.grading.confidenceThreshold;
+    if ($('#cfgRereadThreshold')) $('#cfgRereadThreshold').value = String(rereadThresholdValue());
+    if ($('#cfgRereadAuto')) $('#cfgRereadAuto').checked = state.grading.rereadAuto !== false;
     $('#cfgRounding').value = state.grading.rounding;
     if ($('#cfgSubject')) $('#cfgSubject').value = state.grading.subject || '';
     if ($('#cfgStage')) $('#cfgStage').value = state.grading.stage || '';

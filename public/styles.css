@@ -4291,3 +4291,14 @@ body:not(.dark) .confirm-card {
 .calibration-body details textarea {width:100%;padding:10px;resize:vertical}
 
 .wy-policy-fold>summary {cursor:pointer; padding:10px 0; font-weight:var(--fw-semibold)}
+
+/* 2.9.x 低置信度答卷筛选条 / 横幅 / 独立重阅按钮 / 卡片徽标 */
+.sheet-filter-row { display: flex; gap: 6px; margin: 0 0 8px; flex-wrap: wrap; }
+.sheet-filter { border: 1px solid var(--border); background: var(--panel, #fff); color: var(--text-2, #333); border-radius: 999px; padding: 3px 11px; font-size: var(--fs-caption, 12px); cursor: pointer; }
+.sheet-filter.on { background: var(--primary, #1e5f52); border-color: var(--primary, #1e5f52); color: #fff; font-weight: var(--fw-semibold); }
+.sheet-filter .sf-count { opacity: .78; margin-left: 3px; }
+.lowconf-banner { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; margin: 0 0 8px; }
+.lowconf-banner .btn { width: 100%; white-space: normal; line-height: 1.45; }
+.lowconf-banner[hidden] { display: none; }
+.lowconf-text { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-caption, 12px); }
+.badge.lowconf { background: var(--warn-soft, #f8efdf); color: var(--warn, #8f6318); border-color: var(--warn, #8f6318); }

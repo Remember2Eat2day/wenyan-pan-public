@@ -625,6 +625,17 @@
                 <span class="muted" id="cardsHint">尚未导入图片</span>
               </div>
             </div>
+            <div class="sheet-filter-row" id="sheetFilterRow" hidden>
+              <button type="button" class="sheet-filter on" id="sheetFilterAll">全部 <span class="sf-count" id="sheetFilterAllCount">0</span></button>
+              <button type="button" class="sheet-filter" id="sheetFilterLow">低置信度答卷 <span class="sf-count" id="sheetFilterLowCount">0</span></button>
+            </div>
+            <div class="notice warn lowconf-banner" id="lowConfBanner" hidden>
+              <div class="lowconf-text">
+                <b id="lowConfTitle">低置信度答卷 0 份</b>
+                <span class="muted">有区域的识别置信度 &lt; <span id="lowConfThreshold">0.75</span> · 阈值在 ③ 高级设置 里改</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btnRereadLowConf">重阅低置信度答卷（0 份）</button>
+            </div>
             <div class="sheet-list" id="sheetList">
               <div class="empty">上传答题卡后将在这里显示列表</div>
             </div>
@@ -1026,9 +1037,15 @@
                 <span>识别模型名称（留空沿用主模型）</span>
                 <input type="text" id="cfgRecogModel" placeholder="例如用于 OCR 更强的视觉模型" autocomplete="off" />
               </label>
-              <small id="recogChannelHint" class="field-hint">未设置：识别沿用主通道模型。</small>
-            </div>
-            <h5 class="adv-h">按题指定接入</h5>
+            <small id="recogChannelHint" class="field-hint">未设置：识别沿用主通道模型。</small>
+          </div>
+          <h5 class="adv-h">低置信度重读</h5>
+          <div class="row-2">
+            <label class="field"><span>低置信度重读阈值</span><input type="number" id="cfgRereadThreshold" step="0.05" min="0" max="1" /></label>
+            <label class="field field-check"><input type="checkbox" id="cfgRereadAuto" /><span>自动重读低置信度区域</span></label>
+          </div>
+          <small class="field-hint" id="rereadHint">识别置信度低于这个值时，自动用增强图再读一次（每卷最多 8 块）；关掉勾选则不自动重读，仍可在答题卡列表里手动重阅。</small>
+          <h5 class="adv-h">按题指定接入</h5>
             <details class="set-group sub" id="qchFold" data-fold="qch">
               <summary>
                 <span class="label-with-tip">按题号指定判分接入 <span class="info-tip" tabindex="0" role="note" data-tip="默认关闭，不开启时所有题目都由主模型判分。开启后，可把某道题单独交给「接入存档」里的另一个模型判分，适用于主观题想让更强的模型来判、客观题仍用快模型的场景。题号写「16」覆盖第 16 题的所有小问，写「16（2）」只覆盖这一小问。指定的接入连不通时该题自动回到主通道判分，不会拦分。「调用模式」为单次调用时本功能不生效。"></span></span>
