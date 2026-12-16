@@ -15623,51 +15623,89 @@ function exportExcel() {
   });
 
   const qCols = reportColumns(people);
-  // 表头：班级 | 姓名 | 客观 | 主观 | 总分 | 各题号
-  const header = ['班级', '姓名', '客观', '主观', '总分', '需留意'].concat(qCols.map((q) => q.num));
+  // 表头：班级 | 姓名 | 客观 | 主观 | 总分 | 各题号（2.8.x 需留意列已从成绩登记表全部移除）
+  const header = ['班级', '姓名', '客观', '主观', '总分'].concat(qCols.map((q) => q.num));
 
   // 数据行构造（1.2.1）：两份页签共用同一套汇总逻辑，只换排序
-  const buildRows = (list) => {
-    const out = [header.slice()];
-    list.forEach((p) => {
-      const byNum = new Map();
-      p.results.forEach((r) => {
-        byNum.set(resultKey(r), r);
-      });
-      const row = [p.cls, p.name, p.objective.score, p.subjective.score, p.total.score, p.attention || ''];
-      qCols.forEach((q) => {
-        const r = byNum.get(q.key);
-        if (!r) { row.push(p.failed ? '' : ' '); return; }
-        if(window.WYReports?.issue(r)){row.push('');return;}
-        if (r._category === 'objective') {
-          // 答对留空格，答错/未答/复核一律 ×
-          row.push(r.status === 'correct' ? ' ' : '×');
-        } else {
-          row.push(Number(r.score) || 0);
-        }
-      });
-      out.push(row);
+  const rowOf = (p) => {
+    const byNum = new Map();
+    p.results.forEach((r) => {
+      byNum.set(resultKey(r), r);
     });
-    return out;
+    const row = [p.cls, p.name, p.objective.score, p.subjective.score, p.total.score];
+    qCols.forEach((q) => {
+      const r = byNum.get(q.key);
+      if (!r) { row.push(p.failed ? '' : ' '); return; }
+      if(window.WYReports?.issue(r)){row.push('');return;}
+      if (r._category === 'objective') {
+        // 答对留空格，答错/未答/复核一律 ×
+        row.push(r.status === 'correct' ? ' ' : '×');
+      } else {
+        row.push(Number(r.score) || 0);
+      }
+    });
+    return row;
   };
+  const buildRows = (list) => [header.slice()].concat(list.map((p) => rowOf(p)));
 
   // 页签 1：按总分降序（原有行为）；页签 2：按文件顺序（doneGroups 原序）；
   // 页签 3：按班级排序（年级 → 班号 → 姓名，未分班的排最后）
   const byScore = people.slice().sort((a, b) => (b.total.score || 0) - (a.total.score || 0));
   const scoreRows = buildRows(byScore);
   const fileRows = buildRows(people);
-  const classRows = buildRows(sortPeopleByClass(people));
+  const classOrdered = sortPeopleByClass(people);
 
-  // 列宽：身份与汇总列稍宽，题号列窄（对齐样例的紧凑打印效果）
+  // 列宽：身份与汇总列稍宽，题号列窄（对齐样例的紧凑打印效果；需留意列已移除）
   const columns = [
-    { width: 6 }, { width: 12 }, { width: 6 }, { width: 6 }, { width: 6 }, { width: 18 }
+    { width: 6 }, { width: 12 }, { width: 6 }, { width: 6 }, { width: 6 }
   ].concat(qCols.map(() => ({ width: 5 })));
+
+  /* 2.8.x 按班级排序改版（用户要求）：每个班独占一张横向 A4 页、每页自带表头；
+     · 列宽按全部班级的实际内容算（最长显示宽度 + 2，钳 4~28）
+     · 行高按该班人数算，压进一页可印高度（A4 横向 8.27in − 上下 0.3in 边距 = 552pt）
+     · 班与班之间写手动分页符（id=上一班最后一行），保证一班一页 */
+  const dispW = (s) => { let n = 0; for (const ch of String(s == null ? '' : s)) n += ch.codePointAt(0) > 0x2e7f ? 2 : 1; return n; };
+  const classPlain = buildRows(classOrdered);
+  const classColumns = [];
+  for (let ci = 0; ci < header.length; ci++) {
+    let w = 0;
+    for (const r of classPlain) w = Math.max(w, dispW(r[ci]));
+    classColumns.push({ width: Math.max(4, Math.min(28, Math.ceil(w + 2.5))) });
+  }
+
+  const classGroups = [];
+  const classByKey = new Map();
+  classOrdered.forEach((p) => {
+    const key = String(p.clsText || '').trim() || '未分班';
+    if (!classByKey.has(key)) { classByKey.set(key, []); classGroups.push(key); }
+    classByKey.get(key).push(p);
+  });
+  const PAGE_LAND = {
+    orientation: 'landscape', paperSize: 9, fitToWidth: 1, fitToHeight: 0, center: true,
+    margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.15, footer: 0.15 }
+  };
+  const PAGE_PRINTABLE_H = (8.27 - 0.6) * 72;
+  const CLASS_HEADER_H = 22;
+  const CLASS_ROW_MAX = 22;
+  const classSheetRows = [];
+  const classSheetHeights = [];
+  const classBreaks = [];
+  classGroups.forEach((key, gi) => {
+    const list = classByKey.get(key);
+    classSheetRows.push(header.map((h) => ({ v: h, s: 3 })));
+    classSheetHeights.push(CLASS_HEADER_H);
+    const n = Math.max(1, list.length);
+    const rowH = Math.max(10, Math.min(CLASS_ROW_MAX, Math.floor((PAGE_PRINTABLE_H - CLASS_HEADER_H) / n)));
+    list.forEach((p) => { classSheetRows.push(rowOf(p)); classSheetHeights.push(rowH); });
+    if (gi < classGroups.length - 1) classBreaks.push(classSheetRows.length);
+  });
 
   const bytes = X.build({
     sheets: [
       { name: '按成绩排序', columns, rows: scoreRows, headerRows: 1, grid: true },
       { name: '按文件顺序', columns, rows: fileRows, headerRows: 1, grid: true },
-      { name: '按班级排序', columns, rows: classRows, headerRows: 1, grid: true }
+      { name: '按班级排序', columns: classColumns, rows: classSheetRows, headerRows: 1, headerStyle: 3, grid: true,
+        rowHeights: classSheetHeights, page: PAGE_LAND, rowBreaks: classBreaks }
     ]
   });
 

@@ -114,7 +114,8 @@ test('class rates and export use lossless distinct question ids',()=>{
   app.download=()=>{};app.markSessionExported=()=>{};
   let sheets;app.window.Xlsx={...require('../public/xlsx'),build(opts){sheets=opts.sheets}};
   app.exportExcel();
-  assert.deepEqual(Array.from(sheets[0].rows[1].slice(6)),[2,5]);
+  // 2.8.x 需留意列已从成绩登记表移除，题号从第 6 列（0-based 5）起
+  assert.deepEqual(Array.from(sheets[0].rows[1].slice(5)),[2,5]);
   state.grading.questions=[{...q,id:'1'}];
   state.files[0].result.results=[row('1',0,6)];
   state.files[0].omrResult={source:'omr',results:[row('1',2,2)]};

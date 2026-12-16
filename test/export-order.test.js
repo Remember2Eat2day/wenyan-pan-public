@@ -111,7 +111,11 @@ test('两个 Excel 导出各产出三张工作表，第三张是「按班级排�
   // 结构断言：两处各一张按班级排序表，且都走 sortPeopleByClass(people)
   assert.equal((source.match(/'按班级排序'/g) || []).length, 2);
   // 两处都必须是「先按班级排序、再交给 buildRows」，不能各写一套口径
-  assert.equal((source.match(/buildRows\(sortPeopleByClass\(people\)\)/g) || []).length, 2);
+  // （评分明细直接 buildRows(sortPeopleByClass(people))；成绩登记表改为 classOrdered → classPlain）
+  assert.ok(source.includes('buildRows(sortPeopleByClass(people))')
+    && source.includes('const classOrdered = sortPeopleByClass(people);')
+    && source.includes('const classPlain = buildRows(classOrdered);'),
+    '两处都须先按班级排序再交给 buildRows');
   // 原有两张表的页签名不许被改掉（老档案行为不变）
   assert.ok(source.includes("name: '按成绩排序'"));
   assert.ok(source.includes("name: '按文件顺序'"));

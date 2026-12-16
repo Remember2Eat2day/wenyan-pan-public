@@ -47,14 +47,14 @@ test('grader 产出 zeroReason，人工校正后由 mergedResults 清掉', () =>
   assert.ok(/zeroReason: '',/.test(source), '人工校正过的题要在 mergedResults 里清空 zeroReason');
 });
 
-test('成绩单与 CSV 都带「需留意」列，且失败卷进表', () => {
-  assert.ok(/const header = \['班级', '姓名', '客观', '主观', '总分', '需留意'\]/.test(source),
-    '成绩单表头需含「需留意」列');
-  assert.ok(/p\.total\.score, p\.attention \|\| ''/.test(source), '数据行要写入需留意单元格');
+test('成绩登记表已去掉「需留意」列；CSV 仍保留需留意列，失败卷仍进表', () => {
+  assert.ok(/const header = \['班级', '姓名', '客观', '主观', '总分'\]\.concat/.test(source),
+    '成绩单表头不应再含「需留意」列（用户拍板去掉）');
+  assert.ok(!/p\.total\.score, p\.attention/.test(source), '成绩单数据行不应再写需留意单元格');
   assert.ok(/得分率,未得分数,提示数,需留意/.test(source), 'CSV 汇总表头需含「需留意」列');
   const excelBody = source.slice(source.indexOf('function exportExcel()'));
   assert.ok(/failedGroups\(\)\.forEach/.test(excelBody), '成绩单要追加判分失败的卷');
-  assert.ok(/attention: '未判分'/.test(source), '失败卷的需留意列要写明未判分');
+  assert.ok(/attention: '未判分'/.test(source), '失败卷的需留意仍写未判分（数据侧）');
 });
 
 test('failedGroups 按组 id 比对，不用对象引用', () => {

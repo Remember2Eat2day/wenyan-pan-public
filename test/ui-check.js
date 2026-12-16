@@ -1270,7 +1270,8 @@ class Cdp {
   if (header.slice(0, 5).join('|') !== '班级|姓名|客观|主观|总分') {
     throw new Error('登记表前五列不符：' + header.slice(0, 5).join('|'));
   }
-  if (header[5]!=='需留意' || header.slice(6).join('|') !== '1|2|3|4|5|16') {
+  // 2.8.x 需留意列已从成绩登记表移除；题号从第 6 列起（0-based 5）
+  if (header.slice(5).join('|') !== '1|2|3|4|5|16') {
     throw new Error('题号列不符（应为 1|2|3|4|5|16）：' + header.slice(5).join('|'));
   }
   const row = xrows[1];
@@ -1280,7 +1281,7 @@ class Cdp {
     throw new Error('客观/主观/总分应为 12/5/17，实际 ' + row[2] + '/' + row[3] + '/' + row[4]);
   }
   // 客观题全对 → 空格；主观题 qid=16 → 得分 5
-  const cells = row.slice(6);
+  const cells = row.slice(5);
   if (cells.slice(0, 5).some((c) => c !== ' ')) {
     throw new Error('客观题答对应留空格：' + JSON.stringify(cells.slice(0, 5)));
   }

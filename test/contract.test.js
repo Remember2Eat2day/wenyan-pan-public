@@ -498,6 +498,19 @@ t('Excel 导出：班级成绩登记表（横向宽表）', () => {
   assert.ok(js.indexOf('r.status === \'correct\' ? \' \' : \'×\'') >= 0, '客观题应对=空格/错=×');
   assert.ok(js.indexOf('X.classNumber') >= 0 && js.indexOf('Xlsx.qidToNumber') >= 0, '应提取班级数字与题号数值');
   assert.ok(html.indexOf('导出学生成绩 Excel') >= 0, '成绩 Excel 按钮未更名');
+  const exStart = js.indexOf('function exportExcel()');
+  const exEnd = js.indexOf('/* ------------------------- 考试分析卡导出', exStart);
+  const exc = js.slice(exStart, exEnd > 0 ? exEnd : exStart + 14000);
+  assert.ok(!/'需留意'/.test(exc), '成绩登记表不再有「需留意」列（用户拍板删掉）');
+  assert.ok(exc.indexOf("orientation: 'landscape'") >= 0 && exc.indexOf('fitToWidth: 1') >= 0,
+    '按班级排序页签须横向 A4 并按宽度缩放到一页宽');
+  assert.ok(exc.indexOf('headerRows: 1, headerStyle: 3, grid: true') >= 0 &&
+    exc.indexOf('classSheetRows.push(header.map((h) => ({ v: h, s: 3 })))') >= 0,
+    '按班级排序每班一块、各自带表头行');
+  assert.ok(exc.indexOf('rowBreaks: classBreaks') >= 0 && exc.indexOf('classBreaks.push(classSheetRows.length)') >= 0,
+    '班与班之间手动分页（一班一页）');
+  assert.ok(exc.indexOf('classColumns.push({ width:') >= 0 && exc.indexOf('const rowH = Math.max(10') >= 0,
+    '列宽按内容估算、行高按班内人数压进一页高度');
 });
 
 t('评分明细导出：无教师建议列 + 得分点明细按大题号分行', () => {
