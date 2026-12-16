@@ -436,6 +436,7 @@
           page: num(c.region.page, 1),
           ...(c.warnings?.length ? {warnings:c.warnings} : {}),
           ...(c.blank ? { blank: true } : {}),
+          ...(c.rereadDataUrl ? { rereadDataUrl: c.rereadDataUrl } : {}),
           dataUrl: c.dataUrl
         });
       });

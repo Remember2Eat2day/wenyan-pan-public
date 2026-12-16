@@ -304,6 +304,39 @@ function buildIdentityPlainOcrMessages(identityDataUrl, ignoreRedInk = false) {
   ];
 }
 
+/**
+ * 低置信度重读（2.9.x A）：第一次抄录把握低的区域，用增强图再读一次。
+ * 单图、纯文本；把第一次抄录作为参考，但明确「不要照抄」，逼模型重新辨认笔画。
+ */
+function buildRegionRereadMessages({ region, previous = '', subject = '', stage = '', ignoreRedInk = false } = {}) {
+  const qidLabel = `第 ${(region && region.qid) || '?'} 题`;
+  const scopeLine = subjectContextLine({ subject, stage, note: PLAIN_OCR_SUBJECT_NOTE });
+  const prev = String(previous || '').trim().slice(0, 1200);
+  const lines = [
+    `这是答题卡上一块答题区域（${qidLabel}）的第二次识读。`,
+    ...(scopeLine ? [scopeLine] : []),
+    '',
+    '第一次的抄录如下（可能有错，仅供参考，不要照抄）：',
+    prev || '（第一次没有抄到内容）',
+    '',
+    '请只看图片，重新逐行抄录学生手写的原文。要求：',
+    '1) 不要照抄上面第一次的结果；逐字重新辨认，特别注意形近字和连笔；',
+    '2) 只抄手写字，不抄答题卡上的印刷体；保持学生原话，不改成通顺的句子；',
+    '3) 看不清或拿不准的单个字写成 □，不要用上下文猜字凑成通顺词；',
+    '4) 直接输出抄录的纯文本，不要解释、不要加引号。'
+  ];
+  return [
+    { role: 'system', content: withRedInk(OCR_PLAIN_SYSTEM_PROMPT, RED_INK_PLAIN_LINE, ignoreRedInk) },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: lines.join('\n') },
+        { type: 'image_url', image_url: { url: (region && (region.rereadDataUrl || region.dataUrl)) || '', detail: 'high' } }
+      ]
+    }
+  ];
+}
+
 /** Pass 2：主观题按评分细则判分（仅 type=ai 的题目）。 */
 function buildAiGradingMessages({ items, globalNotes = '', materials = {}, subject = '', stage = '', images = null }) {
   // 图形作答的附图：urls 是该题圈定的全部裁图（按标注顺序），refUrl 是老师上传的参考答案图。
@@ -752,6 +785,7 @@ module.exports = {
   buildQidDetectMessages,
   buildRegionOcrMessages,
   buildRegionPlainOcrMessages,
+  buildRegionRereadMessages,
   buildIdentityPlainOcrMessages,
   buildAiGradingMessages,
   visualModeOf,

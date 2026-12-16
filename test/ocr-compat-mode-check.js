@@ -184,7 +184,8 @@ async function t(name, fn) {
   console.log('\n[同一个"多图塌缩"模型：常规模式 vs 兼容模式]');
   mode = 'collapse';
   calls.length = 0;
-  const normal = await analyzeSheet({ sheet: sheet(), channel: channel(port), grading: grading(), logger: () => {} });
+  // 2.9.x：关掉低置信度重读，才能复现「旧版常规模式」多图塌缩的原始故障（默认开启重读会把 0 置信的结果救回）
+  const normal = await analyzeSheet({ sheet: sheet(), channel: channel(port, { rereadLowConfidence: false }), grading: grading(), logger: () => {} });
   const normalCalls = calls.slice();
   calls.length = 0;
   const compat2 = await analyzeSheet({ sheet: sheet(), channel: channel(port, { recogCompat: true }), grading: grading(), logger: () => {} });

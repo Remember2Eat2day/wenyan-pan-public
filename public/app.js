@@ -9347,6 +9347,79 @@ function regionsForGroup(group) {
 }
 
 /** 把一份答题卡的标注区域裁成图片（身份区单独裁，不做答案区域）。 */
+/** 2.9.x B：低置信度重读用的增强裁图 —— 墨迹裁边 → 放大 → 灰阶自动对比度 → 轻锐化。失败返回 ''。 */
+async function enhanceRegionForReread(dataUrl) {
+  if (!dataUrl || typeof document === 'undefined') return '';
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im); im.onerror = () => reject(new Error('图片解码失败'));
+      im.src = dataUrl;
+    });
+    const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+    if (!W || !H) return '';
+    const c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
+    const g0 = c0.getContext('2d', { willReadFrequently: true });
+    if (!g0) return '';
+    g0.drawImage(img, 0, 0);
+    let src;
+    try { src = g0.getImageData(0, 0, W, H); } catch (e) { return ''; }
+    const d = src.data;
+    let minX = W, minY = H, maxX = -1, maxY = -1;
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const v = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+      if (v < 150) {
+        const x = p % W, y = (p / W) | 0;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX < 0) return '';
+    const bw = maxX - minX + 1, bh = maxY - minY + 1;
+    const px = Math.max(2, Math.round(bw * 0.06)), py = Math.max(2, Math.round(bh * 0.06));
+    const sx = Math.max(0, minX - px), sy = Math.max(0, minY - py);
+    const sw = Math.min(W, maxX + px + 1) - sx, sh = Math.min(H, maxY + py + 1) - sy;
+    const long = Math.max(sw, sh);
+    const scale = Math.min(2.4, Math.max(1, 1500 / long));
+    const ow = Math.max(1, Math.round(sw * scale)), oh = Math.max(1, Math.round(sh * scale));
+    const c1 = document.createElement('canvas'); c1.width = ow; c1.height = oh;
+    const g1 = c1.getContext('2d', { willReadFrequently: true });
+    if (!g1) return '';
+    g1.imageSmoothingEnabled = true; g1.imageSmoothingQuality = 'high';
+    g1.drawImage(c0, sx, sy, sw, sh, 0, 0, ow, oh);
+    const out = g1.getImageData(0, 0, ow, oh);
+    const o = out.data;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < o.length; i += 4) hist[((o[i] * 299 + o[i + 1] * 587 + o[i + 2] * 114) / 1000) | 0]++;
+    const total = ow * oh;
+    let acc = 0, lo = 0, hi = 255;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.02) { lo = v; break; } }
+    acc = 0;
+    for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.02) { hi = v; break; } }
+    if (hi - lo < 16) { lo = 0; hi = 255; }
+    const k = 255 / Math.max(1, hi - lo);
+    for (let i = 0; i < o.length; i += 4) {
+      let v = (o[i] * 299 + o[i + 1] * 587 + o[i + 2] * 114) / 1000;
+      v = Math.max(0, Math.min(255, (v - lo) * k));
+      o[i] = o[i + 1] = o[i + 2] = v; o[i + 3] = 255;
+    }
+    // 轻锐化：3×3 十字均值的 unsharp，内边距 1px 不处理
+    const gray = new Uint8ClampedArray(ow * oh);
+    for (let p = 0, i = 0; p < gray.length; p++, i += 4) gray[p] = o[i];
+    for (let y = 1; y < oh - 1; y++) {
+      for (let x = 1; x < ow - 1; x++) {
+        const p = y * ow + x;
+        const avg = (gray[p - 1] + gray[p + 1] + gray[p - ow] + gray[p + ow]) / 4;
+        let v = gray[p] + 0.7 * (gray[p] - avg);
+        v = v < 0 ? 0 : v > 255 ? 255 : v;
+        o[p * 4] = o[p * 4 + 1] = o[p * 4 + 2] = v;
+      }
+    }
+    g1.putImageData(out, 0, 0);
+    return c1.toDataURL('image/jpeg', 0.92);
+  } catch (e) { return ''; }
+}
+
 async function cropGroupRegions(group) {
   const core = annoCore();
   const all = regionsForGroup(group);
@@ -14345,7 +14418,7 @@ function estimateRegionPayloadBytes(group) {
     : all.filter((r) => String(r.qid) !== IDENTITY_QID);
   questions.forEach((r) => { bytes += bytesOf(r); });
   if (identity) bytes += bytesOf(identity);
-  return bytes;
+  return bytes * 2; // 2.9.x：低置信度重读的增强裁图（约再加一份）也随请求发送，宁高估多切批
 }
 function planGradingSheet(group) {
   let bytes = 0;
@@ -14377,7 +14450,7 @@ function makeGradingSheet(group, regionPayloads) {
 }
 
 /** 每批发送前才裁图：后续批次的 PDF 页已物化，不会因缺裁图退回整页。 */
-async function prepareRegionPayloads(groups, regionPayloads, controller) {
+async function prepareRegionPayloads(groups, regionPayloads, controller, opts) {
   const diagnostics = { skipped: [], degraded: [], identityMissing: [] };
   const core = annoCore();
   for (const g of groups) {
@@ -14386,6 +14459,15 @@ async function prepareRegionPayloads(groups, regionPayloads, controller) {
     setNotice('正在按标注区域裁图…（每块区域单独一张高分辨率图片）', '', 'run');
     try {
       const { crops, identity, degraded, count } = await cropGroupRegions(g);
+      // 2.9.x B：给低置信度重读准备增强图（失败不影响原流程）；只重新判分 / 单次模式不走重读就不算
+      if (!(opts && opts.skipEnhance)) {
+        for (const c of crops) {
+          if (c && c.dataUrl && !c.blank) {
+            c.rereadDataUrl = await enhanceRegionForReread(c.dataUrl);
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+      }
       if (count && crops.length<count) diagnostics.degraded.push({name:g.name,reason:'部分题区未裁出'});
       if (degraded && degraded.length) diagnostics.degraded.push({ name: g.name, reason: degraded[0].reason });
       if (!crops.length) { diagnostics.skipped.push(g.name); continue; }
@@ -14716,7 +14798,7 @@ async function runGrading(onlyGroupId, opts) {
     const wanted = new Set(initialIds);
     groups = groups.filter((g) => wanted.has(g.id) || (single && g.id === plannedGroups[0].id));
     assertGroupsPrepared(groups, single ? '本次重新阅卷' : '首批阅卷');
-    const diags = await prepareRegionPayloads(groups, regionPayloads, controller);
+    const diags = await prepareRegionPayloads(groups, regionPayloads, controller, { skipEnhance: !!(single || gradeOnly) });
     if (diags.degraded.length) {
       const names = diags.degraded.map((x) => x.name).slice(0, 3).join('、');
       throw new Error(diags.degraded.length + ' 份答题卡原图不可用，无法按区域高分辨率裁图：' + names
@@ -14825,7 +14907,7 @@ async function runGrading(onlyGroupId, opts) {
         });
       });
       assertGroupsPrepared(currentGroups, '第 ' + (i + 1) + ' 批阅卷');
-      const diags = await prepareRegionPayloads(currentGroups, regionPayloads, controller);
+      const diags = await prepareRegionPayloads(currentGroups, regionPayloads, controller, { skipEnhance: !!(single || gradeOnly) });
       if (diags.degraded.length) {
         throw new Error(diags.degraded.length + ' 份答题卡原图不可用，无法按区域高分辨率裁图：'
           + diags.degraded.map((x) => x.name).slice(0, 3).join('、'));

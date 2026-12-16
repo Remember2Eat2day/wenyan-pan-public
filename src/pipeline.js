@@ -10,7 +10,7 @@
  */
 
 const { callChat, extractJson, salvageResultItems, describeJsonFailure, LlmError } = require('./llm');
-const { buildAiGradingMessages, buildDeductionMessages, buildRegionOcrMessages, buildRegionPlainOcrMessages, buildIdentityPlainOcrMessages, visualModeOf } = require('./prompts');
+const { buildAiGradingMessages, buildDeductionMessages, buildRegionOcrMessages, buildRegionPlainOcrMessages, buildRegionRereadMessages, buildIdentityPlainOcrMessages, visualModeOf } = require('./prompts');
 const { gradeSheet, earnedScore } = require('./grader');
 const { demoOcr, demoAiGrade, demoDeduction, demoRegionOcr } = require('./demo');
 const { ensureRubric, mentionsDeduction } = require('./rubric');
@@ -1059,6 +1059,78 @@ function normalizePlainTranscript(content) {
   return s.slice(0, 8000);
 }
 
+/* ------------------------- 低置信度重读（2.9.x A） -------------------------
+ * 识别只有一次定稿：confidence 低了，复评也只是拿同一份抄录再判分，不会回原图。
+ * 这里补一次「回炉」：只挑最可疑的几块（默认每卷最多 8 块），用增强裁图（rereadDataUrl）
+ * 重新抄写；两次一致 → 提高置信度；有差异 → 采用重读结果、降置信度并写 note 请核对。
+ * 默认关闭的原因：多花 1 次视觉请求；只对可疑块触发，正常卷零影响。 */
+const REREAD_CONF_THRESHOLD = 0.75;
+const REREAD_MAX_PER_SHEET = 8;
+
+/** 识别结果是否值得回炉重读：置信度低、note 提到看不清、或答案里有 □。 */
+function needsReread(r) {
+  if (!r || r.blankSkipped) return false;
+  if (r.failed) return true;
+  // 空答案（空白区）不重读：兼容模式/常规模式对空白都会给 confidence 0，别让空白触发重读请求
+  if (!String(r.answer || '').trim()) return false;
+  if ((Number(r.confidence) || 0) < REREAD_CONF_THRESHOLD) return true;
+  if (r.note && /模糊|涂改|不清|无法辨认|潦草|□/.test(String(r.note))) return true;
+  if (String(r.answer || '').indexOf('□') >= 0) return true;
+  return false;
+}
+
+/** A+B：对低置信度区域用增强图重读一次（由 analyzeSheet 在识别完成后调用）。 */
+async function rereadLowConfidenceRegions({ regResults, regions, channel, subject = '', stage = '', ignoreRedInk = false, logger = () => {}, signal = null, chat = callChat }) {
+  const results = Array.isArray(regResults) ? regResults : [];
+  const stat = { candidates: 0, tried: 0, changed: 0 };
+  if (!channel || channel.channel === 'demo') return stat;
+  const cand = results.filter(needsReread).slice()
+    .sort((a, b) => (Number(a.confidence) || 0) - (Number(b.confidence) || 0))
+    .slice(0, REREAD_MAX_PER_SHEET);
+  stat.candidates = cand.length;
+  if (!cand.length) return stat;
+  const byIndex = new Map();
+  (regions || []).forEach((reg, i) => { if (reg) byIndex.set(Number(reg.regionIndex) || (i + 1), reg); });
+  const squash = (s) => String(s || '').replace(/\s+/g, '').replace(/[，。；：、,.!:;]/g, '');
+  for (const r of cand) {
+    if (signal && signal.aborted) break;
+    const reg = byIndex.get(Number(r.regionIndex));
+    const imgUrl = (reg && (reg.rereadDataUrl || reg.dataUrl)) || '';
+    if (!reg || !imgUrl) continue;
+    stat.tried++;
+    try {
+      const messages = buildRegionRereadMessages({
+        region: Object.assign({}, reg, { dataUrl: imgUrl }),
+        previous: r.answer, subject, stage, ignoreRedInk
+      });
+      const res = await chat(channel, messages, {
+        timeoutMs: channel.timeoutMs, maxRetries: channel.maxRetries,
+        logger: (m) => logger(m), label: '低置信度重读·' + r.qid, signal
+      });
+      const text = normalizePlainTranscript(res && res.content);
+      if (!text) { logger('低置信度重读：第 ' + r.qid + ' 题无有效返回，保留原抄录'); continue; }
+      if (squash(text) === squash(r.answer)) {
+        r.confidence = Math.max(Number(r.confidence) || 0, 0.9);
+        r.reread = 'same';
+        logger('低置信度重读：第 ' + r.qid + ' 题两次一致，置信度提到 ' + r.confidence);
+      } else {
+        r.rereadBefore = String(r.answer || '').slice(0, 2000);
+        r.answer = text;
+        r.reread = 'changed';
+        r.confidence = Math.min(Number(r.confidence) || 0, 0.6);
+        r.note = ((r.note ? r.note + '；' : '') + '低置信度重读：文本有差异，请核对').slice(0, 300);
+        stat.changed++;
+        logger('低置信度重读：第 ' + r.qid + ' 题文本有差异，已采用重读结果（请核对）');
+      }
+    } catch (e) {
+      if (signal && signal.aborted) break;
+      logger('低置信度重读：第 ' + r.qid + ' 题失败（' + String((e && e.message) || e).slice(0, 120) + '），保留原抄录');
+    }
+  }
+  logger('低置信度重读完成：候选 ' + stat.candidates + ' 块，已读 ' + stat.tried + ' 块，文本有变化 ' + stat.changed + ' 块');
+  return stat;
+}
+
 /**
  * 从模型返回的 JSON 里递归捞出 answer / text 字段（兼容模式下的兜底）。
  * 解析失败时退化为正则提取 "answer": "..."，能捞一条是一条。
@@ -1465,6 +1537,24 @@ async function analyzeSheet(params) {
         });
         pushLog(`空白短路：${blankOnes.length} 块近零墨迹区域未发送模型（按未作答计，「疑似空白」提示保留，单卷重阅可复核）`);
       }
+      // 2.9.x A：低置信度区域用增强图（前端 crop 时附带的 rereadDataUrl）重读一次。
+      // 单次调用模式（joint 已把判分一起做掉）不重读，避免文本与已出分数不同步；本地 OCR 引擎也不走云端重读。
+      if (!joint && channel.channel !== 'demo' && channel.recognitionEngine !== 'local' && channel.rereadLowConfidence !== false) {
+        try {
+          const rrChan = channel.passMode === 'single' ? channel : recognitionChannel(channel);
+          const rrStat = await rereadLowConfidenceRegions({
+            regResults, regions, channel: rrChan, subject, stage, ignoreRedInk,
+            logger: pushLog, signal
+          });
+          if (rrStat.candidates) {
+            pushLog('低置信度重读：候选 ' + rrStat.candidates + ' 块（置信度<0.75 或有看不清提示），已重读 ' +
+              rrStat.tried + ' 块，' + rrStat.changed + ' 块文本有差异');
+          }
+        } catch (e) {
+          if (signal && signal.aborted) throw e;
+          pushLog('低置信度重读异常（不影响原识别结果）：' + String((e && e.message) || e).slice(0, 120));
+        }
+      }
       if (!regResults.length || regResults.every(r=>r.failed)) {
         const err=base.regionErrors?.[0];
         throw Object.assign(new Error(err?.message||'本卷区域均未识别成功'),{code:err?.code||'OCR_FAILED'});
@@ -1814,5 +1904,8 @@ module.exports = {
   normalizePlainTranscript,
   extractAnswerFields,
   identityFromText,
-  mergeRegionResults
+  mergeRegionResults,
+  rereadLowConfidenceRegions,
+  needsReread,
+  REREAD_CONF_THRESHOLD
 };
