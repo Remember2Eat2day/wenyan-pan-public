@@ -640,16 +640,16 @@
               <div class="empty">上传答题卡后将在这里显示列表</div>
             </div>
           </div>
-          <div class="pane-col">
+          <div class="pane-col preview-col" id="previewCol">
             <div class="pane-head">
-              <h3>图像预览 / 识别结果</h3>
+              <h3>原卷预览 <span class="preview-who" id="previewWho"></span></h3>
               <div class="pane-head-tools">
-                <label class="mini-check"><input type="checkbox" id="chkShowRaw" /> 显示模型原始返回</label>
                 <button class="btn btn-ghost btn-sm" id="btnRotate">旋转 90°</button>
                 <button class="btn btn-ghost btn-sm" id="btnZoomOut" title="缩小预览图（也可按住 Ctrl 滚轮缩放）"><svg class="ico ico-btn" aria-hidden="true"><use href="#i-minus"></use></svg><span class="sr-only">缩小</span></button>
                 <span class="zoom-stack"><span class="zoom-label" id="zoomLabel">100%</span><span class="zoom-hint" title="按住 Ctrl 滚轮缩放预览图">Ctrl+滚轮</span></span>
                 <button class="btn btn-ghost btn-sm" id="btnZoomIn" title="放大预览图（也可按住 Ctrl 滚轮缩放）"><svg class="ico ico-btn" aria-hidden="true"><use href="#i-plus"></use></svg><span class="sr-only">放大</span></button>
                 <button class="btn btn-ghost btn-sm" id="btnResetZoom" title="预览图复位到 100%">复位</button>
+                <button class="btn btn-ghost btn-sm" id="btnFocusPreview" type="button" aria-pressed="false" title="收起右侧识别结果，只看原卷">只看原卷</button>
               </div>
             </div>
             <!-- 预览区页条（2.2.3）：列表行＝份后，翻页与拆并在看图处完成；单页且不可并时整条隐藏。
@@ -663,8 +663,17 @@
             <div class="preview-wrap" id="previewWrap">
               <div class="empty preview-empty"><b>还没有选中的答题卡</b><ol><li>在左边「答题卡列表」点一份卡，这里就显示原图与逐题识别结果</li><li>列表是空的？先去「答卷导入」上传图片或 PDF</li><li>圈好答题区之后，点上方「开始阅卷」</li></ol></div>
             </div>
+          </div>
+          <div class="pane-col ocr-col" id="ocrCol">
+            <div class="pane-head">
+              <h3>识别结果</h3>
+              <div class="pane-head-tools">
+                <label class="mini-check"><input type="checkbox" id="chkShowRaw" /> 显示模型原始返回</label>
+                <button class="btn btn-ghost btn-sm" id="btnCollapseOcr" type="button" title="收起识别结果，只看原卷">« 收起</button>
+              </div>
+            </div>
             <div class="ocr-box" id="ocrBox" hidden>
-              <div class="ocr-head">识别结果（逐题）</div>
+              <div class="ocr-head"><span>逐题明细</span><span class="muted" id="ocrStat"></span></div>
               <div class="ocr-list" id="ocrList"></div>
               <pre class="raw-box" id="rawBox" hidden></pre>
             </div>

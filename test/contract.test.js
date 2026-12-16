@@ -483,8 +483,8 @@ t('客观题与主观题分数分离呈现', () => {
   assert.ok(js.indexOf('x.omrResult = result') >= 0, '机读结果应独立存储，不覆盖主观题 result');
   assert.ok(js.indexOf('function combinedResults') >= 0, '应合并两类结果供展示');
   assert.ok(js.indexOf('function scoreSummary') >= 0, '应分科汇总');
-  assert.ok(js.indexOf("mk('客观题'") >= 0, '评分卡应显示客观题分');
-  assert.ok(js.indexOf("mk('主观题'") >= 0, '评分卡应显示主观题分');
+  assert.ok(js.indexOf("addKpi('客观题'") >= 0, '评分结果顶部应显示客观题分');
+  assert.ok(js.indexOf("addKpi('主观题'") >= 0, '评分结果顶部应显示主观题分');
   assert.ok(js.indexOf('<th>客观题</th>') >= 0, '成绩明细表应有客观题列');
   assert.ok(js.indexOf('<th>主观题</th>') >= 0, '成绩明细表应有主观题列');
 });
@@ -686,14 +686,13 @@ t('空白卷开关已整体移除：空白作答一律按 0 分计并附提示',
     '有提示徽标应只看 needsAttention');
 });
 
-t('评分结果：题数分科统计保留，复核门禁已移除只留提示', () => {
+t('评分结果：选择题未得分保留（一行 KPI），复核门禁已移除只留提示', () => {
   assert.ok(html.indexOf('btnMarkThisReviewed') < 0, '不应再保留「将这份标记为已复核」按钮');
   assert.ok(html.indexOf('btnMarkAllReviewed') < 0, '不应再保留「全部标记已复核」按钮');
   assert.ok(js.indexOf('markReviewedForGroups') < 0, '不应再保留统一复核标记函数');
-  assert.ok(js.indexOf("mk('客观题得分题数'") >= 0, '缺少客观题得分题数卡片');
-  assert.ok(js.indexOf("mk('主观题得分题数'") >= 0, '缺少主观题得分题数卡片');
-  assert.ok(js.indexOf("mk('客观题未得分题数'") >= 0, '缺少客观题未得分题数卡片');
-  assert.ok(js.indexOf("mk('主观题未得分题数'") >= 0, '缺少主观题未得分题数卡片');
+  assert.ok(js.indexOf("addKpi('选择题未得分'") >= 0, '缺少选择题未得分项');
+  assert.ok(js.indexOf("addKpi('主观题', summary.subjective.score") >= 0, '评分结果顶部应显示主观题分');
+  assert.ok(js.indexOf('addKpi(') >= 0 && js.indexOf("mk('客观题得分题数'") < 0, '旧的分科得分题数浮卡应移除');
   assert.ok(js.indexOf("mk('得分题数'") < 0, '不应保留合并的得分题数卡片');
   assert.ok(js.indexOf("mk('未得分题数'") < 0, '不应保留合并的未得分题数卡片');
   assert.ok(js.indexOf('const countStatus = (category, status)') >= 0, '题数统计未按分类');

@@ -11191,6 +11191,23 @@ function rereadThresholdValue() {
 }
 /** 答题卡列表「低置信度答卷」筛选 + 标签，只读现有结果，不调用模型；口径与后端 needsReread 一致。 */
 let sheetFilterMode = 'all';
+let previewOnlyMode = false;
+/** 2.9.x：只看原卷 —— 收起右侧识别结果列；再点「显示识别结果」恢复。 */
+function applyPreviewOnlyUi() {
+  const ocrCol = $('#ocrCol');
+  if (ocrCol) ocrCol.hidden = previewOnlyMode;
+  const b = $('#btnFocusPreview');
+  if (b) {
+    b.textContent = previewOnlyMode ? '显示识别结果' : '只看原卷';
+    b.setAttribute('aria-pressed', previewOnlyMode ? 'true' : 'false');
+    b.classList.toggle('on', previewOnlyMode);
+  }
+}
+function togglePreviewOnly() {
+  previewOnlyMode = !previewOnlyMode;
+  applyPreviewOnlyUi();
+  renderPreview();
+}
 function lowConfHitsOfGroup(g) {
   const res = groupResult(g);
   const rows = res && (Array.isArray(res.results) && res.results.length ? res.results : (Array.isArray(res.items) ? res.items : []));
@@ -11321,6 +11338,7 @@ function renderSheetList() {
     const head = g.files[0];
     const inSheet = g.files.some((f) => f.id === state.activeFileId);
     const item = el('div', 'sheet-item' + (inSheet ? ' active' : ''));
+    if (inSheet) item.setAttribute('aria-current', 'true');
     if (head.thumb) {
       const im = el('img', 'sheet-thumb');
       im.alt = head.name;
@@ -11331,7 +11349,10 @@ function renderSheetList() {
     }
     const meta = el('div', 'sheet-meta');
     const shownName = displayNameOfGroup(g) || head.name;
-    meta.appendChild(el('div', 'sheet-name', shownName));
+    const nameRow = el('div', 'sheet-name-row');
+    nameRow.appendChild(el('span', 'sheet-name', shownName));
+    if (inSheet) nameRow.appendChild(el('span', 'cur-chip', '● 正在查看'));
+    meta.appendChild(nameRow);
     const sub = el('div', 'sheet-sub');
     if (shownName && shownName !== head.name) {
       sub.appendChild(el('span', 'muted', '原文件：' + head.name));
@@ -12276,6 +12297,8 @@ function renderPreview() {
   const wrap = $('#previewWrap');
   wrap.innerHTML = '';
   const f = activeFile();
+  const who = $('#previewWho');
+  if (who) who.textContent = f ? ('正在看：' + (displayNameOfFile(f) || f.name || '')) : '';
   renderPreviewPageBar(f);
   if (!f) {
     // 空态不是"一块空框"：给一句状态 + 三条接下来能做的事（1.3.4 美观 A 项）
@@ -12323,13 +12346,24 @@ function renderOcr() {
   const box = $('#ocrBox');
   const list = $('#ocrList');
   const raw = $('#rawBox');
+  const stat = $('#ocrStat');
   const f = activeFile();
-  if (!f || !f.result) { box.hidden = true; return; }
+  const group = f ? buildAllGroups().find((g) => g.files.some((x) => x.id === f.id)) : null;
+  const omrRes = group ? groupOmrResult(group) : null;
+  // 2.9.x：选择题来自「选择题批改」的机读结果，照搬它的 omr-cell 格子（一行 5 个）
+  const omrRows = omrRes && Array.isArray(omrRes.results) && omrRes.results.length
+    ? mergedResults(omrRes, group).map((r) => Object.assign({}, r, {
+        answer: String(r.studentAnswer || ''),
+        standard: String(r.standard || ''),
+        attention: !!r.needsAttention
+      }))
+    : [];
+  if (!f || (!f.result && !omrRows.length)) { box.hidden = true; if (stat) stat.textContent = ''; return; }
   box.hidden = false;
   list.innerHTML = '';
 
   // 题区识别概览。旧档案仍可查阅原有结果。
-  const res0 = f.result;
+  const res0 = f.result || null;
 
   // 整卷失败时，把模型返回的诊断线索直接显示出来（finish_reason / 拒绝原因 / 返回体摘要）
   if (res0 && res0.status === 'error' && res0.error) {
@@ -12389,10 +12423,40 @@ function renderOcr() {
 
   }
 
-  const res = f.result.results || [];
-  if (!res.length) {
+  const res = res0 && Array.isArray(res0.results) ? res0.results : [];
+
+  if (omrRows.length) {
+    const wrap = el('div', 'ocr-omr-block');
+    const head = el('div', 'ocr-sec');
+    const got = omrRows.reduce((s, r) => s + (Number(r.score) || 0), 0);
+    const full = omrRows.reduce((s, r) => s + (Number(r.points) || 0), 0);
+    const correct = omrRows.filter((r) => r.status === 'correct').length;
+    head.appendChild(el('span', null, '选择题 ' + omrRows.length + ' 题'));
+    head.appendChild(el('span', 'muted', (Math.round(got * 100) / 100) + ' / ' + full + ' 分 · 对 ' + correct));
+    wrap.appendChild(head);
+    const grid = el('div', 'omr-preview ocr-omr-grid');
+    omrRows.forEach((r) => {
+      const cell = el('div', 'omr-cell ' + omrCellState(r));
+      cell.title = '第 ' + r.qid + ' 题：识别 ' + (r.answer || '未认到') + ' · 标准 ' + (r.standard || '未填')
+        + ' · ' + (Number(r.score) || 0) + '/' + (Number(r.points) || 0) + ' 分' + (r.reason ? '\n' + r.reason : '');
+      cell.setAttribute('aria-label', cell.title);
+      cell.appendChild(el('span', 'omr-cell-no', String(r.qid) + (r.edited ? ' · 已校正' : '')));
+      cell.appendChild(el('span', 'omr-cell-an', r.answer || '—'));
+      grid.appendChild(cell);
+    });
+    wrap.appendChild(grid);
+    list.appendChild(wrap);
+  }
+  if (res.length && omrRows.length) {
+    const subHead = el('div', 'ocr-sec');
+    subHead.appendChild(el('span', null, '大题 ' + res.length + ' 题'));
+    list.appendChild(subHead);
+  }
+  if (!res.length && !omrRows.length) {
     list.appendChild(el('div', 'muted', '该答题卡没有识别到题目结果'));
   }
+  if (stat) stat.textContent = (omrRows.length || res.length)
+    ? ('选择题 ' + omrRows.length + ' · 大题 ' + res.length) : '';
   res.forEach((r) => {
     const item = el('div', 'ocr-item');
     const top = el('div', 'ocr-top');
@@ -12425,7 +12489,7 @@ function renderOcr() {
   });
 
   // 未归属内容：模型读到了但没能对上任何题号的作答，绝不静默丢弃
-  const un = Array.isArray(f.result.unassigned) ? f.result.unassigned : [];
+  const un = Array.isArray(res0?.unassigned) ? res0.unassigned : [];
   if (un.length) {
     const box2 = el('div', 'ocr-unassigned');
     box2.appendChild(el('div', 'ocr-unassigned-head', `⚠ 有 ${un.length} 段作答没能归到任何题目，请人工核对（内容已保留）`));
@@ -12438,7 +12502,7 @@ function renderOcr() {
     list.appendChild(box2);
   }
   raw.hidden = !state.showRaw;
-  raw.textContent = f.result.raw || '（无原始返回）';
+  raw.textContent = (res0 && res0.raw) || '（无原始返回）';
   // 识别结果区显隐会影响预览区可用尺寸，重新自适应
   renderPreview();
 }
@@ -12664,11 +12728,16 @@ function renderScoreStudentList(readyList) {
   list.forEach((g) => {
     const res = groupResult(g);
     const name = displayNameOfGroup(g) || '未识别身份';
-    const item = el('button', 'score-student-item' + (current && g.id === current.id ? ' active' : ''));
+    const isActive = !!(current && g.id === current.id);
+    const item = el('button', 'score-student-item' + (isActive ? ' active' : ''));
     item.type = 'button';
     item.title = name;
-    item.setAttribute('aria-pressed', current && g.id === current.id ? 'true' : 'false');
-    item.appendChild(el('span', 'score-student-name', name));
+    item.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    if (isActive) item.setAttribute('aria-current', 'true');
+    const nameRow = el('span', 'score-student-name-row');
+    nameRow.appendChild(el('span', 'score-student-name', name));
+    if (isActive) nameRow.appendChild(el('span', 'cur-chip', '● 正在评分'));
+    item.appendChild(nameRow);
     const meta = el('span', 'score-student-meta');
     const results = combinedResults(g);
     const summary = scoreSummary(results);
@@ -12734,48 +12803,32 @@ function renderScores() {
   const summary = scoreSummary(results);
   const total = summary.total.score;
   const fullScore = summary.total.full;
-  // 得分/未得分题数按客观题、主观题分别统计，分母用各自实际题数。
+  // 2.9.x：未得分只统计选择题（客观题）。
   const countStatus = (category, status) =>
     results.filter((r) => r._category === category && r.status === status).length;
-  const objCorrect = countStatus('objective', 'correct');
-  const subjCorrect = countStatus('subjective', 'correct');
   const objWrong = countStatus('objective', 'wrong');
-  const subjWrong = countStatus('subjective', 'wrong');
 
-  const mk = (k, v, cls, sub) => {
-    const c = el('div', 'score-card' + (cls ? ' ' + cls : ''));
-    c.appendChild(el('div', 'k', k));
-    const val = el('div', 'v');
-    val.textContent = v;
-    if (sub) { const s = el('small', null, ' ' + sub); val.appendChild(s); }
-    c.appendChild(val);
-    return c;
-  };
-  const rateCls = (s) => s.full && s.score / s.full >= 0.6 ? 'good' : 'warn';
   const rateTxt = (s) => s.full ? Math.round((s.score / s.full) * 100) + '%' : '—';
-  // 分科呈现：客观题 / 主观题 / 整卷总分，各自独立计分后相加。
+  // 2.9.x：8 张浮卡 → 1 条单行 4 段。总分带得分率；不要重复的得分题数、主观题未得分、页数卡。
+  const addKpi = (label, value, tail, cls, title) => {
+    const c = el('div', 'score-kpi' + (cls ? ' ' + cls : ''));
+    if (title) c.title = title;
+    c.appendChild(el('span', 'k', label));
+    const v = el('b', 'v', value);
+    if (tail) v.appendChild(el('small', null, ' ' + tail));
+    c.appendChild(v);
+    cards.appendChild(c);
+  };
+  addKpi('总分', summary.total.score + ' / ' + fullScore, '· ' + rateTxt(summary.total), 'total');
   if (summary.objective.count) {
-    cards.appendChild(mk('客观题', summary.objective.score, rateCls(summary.objective), '/ ' + summary.objective.full + ' · ' + rateTxt(summary.objective)));
+    addKpi('客观题', summary.objective.score + ' / ' + summary.objective.full, '· ' + rateTxt(summary.objective));
   }
   if (summary.subjective.count) {
-    cards.appendChild(mk('主观题', summary.subjective.score, rateCls(summary.subjective), '/ ' + summary.subjective.full + ' · ' + rateTxt(summary.subjective)));
-  }
-  cards.appendChild(mk('总分', summary.total.score, 'info', '/ ' + fullScore));
-  cards.appendChild(mk('得分率', rateTxt(summary.total), rateCls(summary.total)));
-  if (summary.objective.count) {
-    cards.appendChild(mk('客观题得分题数', objCorrect, 'good', '/ ' + summary.objective.count));
-  }
-  if (summary.subjective.count) {
-    cards.appendChild(mk('主观题得分题数', subjCorrect, 'good', '/ ' + summary.subjective.count));
+    addKpi('主观题', summary.subjective.score + ' / ' + summary.subjective.full, '· ' + rateTxt(summary.subjective));
   }
   if (summary.objective.count) {
-    cards.appendChild(mk('客观题未得分题数', objWrong, objWrong ? 'bad' : ''));
-  }
-  if (summary.subjective.count) {
-    cards.appendChild(mk('主观题未得分题数', subjWrong, subjWrong ? 'bad' : ''));
-  }
-  if (group.files.length > 1) {
-    cards.appendChild(mk('答题卡页数', group.files.length, 'info', '份答题卡'));
+    addKpi('选择题未得分', String(objWrong), '题', objWrong ? 'lost' : '',
+      '选择题（客观题）中没有得分的题数：' + objWrong + ' 题');
   }
 
   results.forEach((r) => {
@@ -17265,6 +17318,8 @@ function bindEvents() {
   $('#btnZoomOut').addEventListener('click', () => setStageZoom(stageZoom('preview') / 1.25, null, 'preview'));
   $('#btnResetZoom').addEventListener('click', () => setStageZoom(1, null, 'preview'));
   $('#btnRotate').addEventListener('click', () => { state.rotation = (state.rotation + 90) % 360; renderPreview(); });
+  if ($('#btnFocusPreview')) $('#btnFocusPreview').addEventListener('click', togglePreviewOnly);
+  if ($('#btnCollapseOcr')) $('#btnCollapseOcr').addEventListener('click', togglePreviewOnly);
 
   // 标注区 / 机读区的视图缩放按钮：各自只改自己的缩放值。
   $$('[data-stage-zoom]').forEach((btn) => {

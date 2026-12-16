@@ -4302,3 +4302,44 @@ body:not(.dark) .confirm-card {
 .lowconf-banner[hidden] { display: none; }
 .lowconf-text { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-caption, 12px); }
 .badge.lowconf { background: var(--warn-soft, #f8efdf); color: var(--warn, #8f6318); border-color: var(--warn, #8f6318); }
+
+/* ============================================================
+   2.9.x 评阅情况改版：原卷优先三栏 + 强选中态 + 选择题紧凑格
+   ============================================================ */
+.pane-col.preview-col { flex: 1 1 auto; min-width: 0; }
+.pane-col.ocr-col { flex: 0 0 288px; max-width: 288px; min-width: 0; }
+.ocr-col .ocr-box { margin-top: 0; flex: 1 1 auto; max-height: none; min-height: 0; overflow: auto; }
+.ocr-col .ocr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ocr-col .ocr-head .muted { font-weight: var(--fw-regular); }
+.preview-who { font-size: var(--fs-caption); font-weight: var(--fw-medium); color: var(--primary); margin-left: 6px; }
+.ocr-sec { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin: 2px 0 5px; font-size: var(--fs-caption); font-weight: var(--fw-semibold); color: var(--text-2); }
+.ocr-sec .muted { font-weight: var(--fw-regular); }
+.ocr-omr-block { margin-bottom: 10px; }
+.ocr-omr-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; max-height: 224px; }
+.ocr-omr-grid .omr-cell { min-height: 44px; padding: 3px 2px; }
+.sheet-name-row, .score-student-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sheet-name-row .sheet-name, .score-student-name-row .score-student-name { min-width: 0; }
+.cur-chip { flex: 0 0 auto; display: inline-block; background: var(--primary); color: var(--on-accent, #fff); border-radius: var(--radius-pill); padding: 0 6px; font-size: var(--fs-caption); font-weight: var(--fw-semibold); line-height: 1.5; white-space: nowrap; }
+.sheet-item.active, .score-student-item.active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, var(--panel));
+  box-shadow: inset 5px 0 0 var(--primary), inset 0 0 0 1px var(--primary);
+}
+.sheet-item.active .sheet-name, .score-student-item.active .score-student-name { font-weight: var(--fw-bold); }
+
+/* 评分结果顶部：8 张浮卡 → 一条 1 行 4 段（flex 自适应；窄到放不下才横向滚动） */
+.score-cards {
+  display: flex; align-items: stretch; gap: 0; flex: 0 0 auto;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel);
+  overflow-x: auto; margin-bottom: 12px;
+}
+.score-cards:has(> .empty) { display: block; border: 0; background: transparent; overflow: visible; }
+.score-kpi { flex: 1 1 140px; min-width: 130px; padding: 6px 13px 7px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; }
+.score-kpi:last-child { border-right: 0; }
+.score-kpi .k { font-size: var(--fs-caption); color: var(--text-3); white-space: nowrap; }
+.score-kpi .v { font-size: var(--fs-stat); font-weight: var(--fw-bold); line-height: 1.25; letter-spacing: -.3px; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; }
+.score-kpi .v small { font-size: var(--fs-caption); font-weight: var(--fw-medium); color: var(--text-3); margin-left: 2px; }
+.score-kpi.total .v { color: var(--primary); }
+.score-kpi.lost .v { color: var(--danger); }
+/* 彩色方块是纯装饰、无图例，去掉 */
+.score-card::before, .score-card::after { content: none !important; display: none !important; }
