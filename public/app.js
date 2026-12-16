@@ -15939,10 +15939,9 @@ function resetAdviceUi() {
 async function ensureAdviceRuntime() { return true; }
 
 /**
- * 导出评分明细：横向宽表，两名表头。
- * 第 1 行：姓名 | 班级 | 总分 | 教师建议 | 16.1（合并展示题号）| 16.1 明细 | …
- * 第 2 行：空    | 空   | 空   | 空       | 得分                | 得分点明细 | …
- * 教师建议是一名学生一段整体文字（≤100 字），不按题拆分。
+ * 导出评分明细（2.8.x 改版）：单行表头横向表。
+ * 姓名 | 班级 | 客观题 | 主观题 | 总分 | 逐题得分（列头带满分）| 得分点明细 | 教师建议（整体）
+ * 长文本列自动换行、行高按内容估算、冻结表头+姓名、自动筛选；教师建议一名学生一段（≤100 字）。
  */
 async function exportScoreDetail() {
   const done = doneGroups();
@@ -15961,7 +15960,7 @@ async function exportScoreDetail() {
       cls: X.classNumber((res && res.className) || (res && res.class)),
       clsText: (res && (res.className || res.class)) || '',
       name: cleanIdentityPart(res && res.studentName) || g.name,
-      total: sc.total,
+      total: sc.total, obj: sc.objective, subj: sc.subjective,
       results: rs
     };
   });
@@ -15981,49 +15980,84 @@ async function exportScoreDetail() {
   // 教师建议只生成一次，挂到学生对象上：两个页签共用，排序后建议跟着人走（1.2.1）。
   people.forEach((p, i) => { p.advice = advices[i] || ''; });
 
-  // 两行表头
-  const row1 = ['姓名', '班级', '总分', '教师建议（整体）'];
-  const row2 = ['', '', '', ''];
-  qCols.forEach((num) => { row1.push(num.num, ''); row2.push('得分', '得分点明细'); });
+  /* 2.8.x 评分明细改版（用户验收反馈的落地）：
+     · 单行表头：不再两行错位；题号列头「16（1）」+换行满分，保持文本（16.1 数值歧义修复）
+     · 客观/主观小计列：总分=客观+主观可核对（此前表内只有主观题，总分对不上逐题和）
+     · 每题一列得分；得分点明细合并为一列按题分行（人工题无明细不再拖整列空列）
+     · 长文本列自动换行 + 行高按内容估算；表头加粗底色；冻结表头+姓名列；自动筛选 */
+  const dispLen = (s) => { let n = 0; for (const ch of String(s || '')) n += ch.codePointAt(0) > 0x2e7f ? 2 : 1; return n; };
+  const linesFor = (text, width) => String(text || '').split('\n')
+    .reduce((n, seg) => n + Math.max(1, Math.ceil(dispLen(seg) / width)), 0);
+  const pointsOf = (key) => {
+    for (const p of people) {
+      const r = p.results.find((x) => resultKey(x) === key);
+      if (r && r.points != null) return Number(r.points) || 0;
+    }
+    return '';
+  };
+  const detailLinesOf = (p) => p.results
+    .filter((r) => r._category !== 'objective')
+    .map((r) => ({ r, d: breakdownTextOf(r) }))
+    .filter((x) => x.d)
+    .map((x) => String(x.r.qid) + '：' + x.d);
+  const hasDetail = people.some((p) => detailLinesOf(p).length);
+  const DETAIL_W = 46;
+  const ADVICE_W = 46;
+
+  const head = ['姓名', '班级', '客观题', '主观题', '总分'];
+  qCols.forEach((q) => head.push(String(q.id) + '\n' + pointsOf(q.key) + '分'));
+  if (hasDetail) head.push('得分点明细');
+  head.push('教师建议（整体）');
 
   const buildRows = (list) => {
-    const out = [row1.slice(), row2.slice()];
+    const rows = [head.slice()];
+    const heights = [30];
     list.forEach((p) => {
       const byNum = new Map();
       p.results.forEach((r) => {
         if (r._category === 'objective') return;
         byNum.set(resultKey(r), r);
       });
-      const row = [p.name, p.cls, p.total.score, p.advice];
-      qCols.forEach((num) => {
-        const r = byNum.get(num.key);
-        if (!r) { row.push('', ''); return; }
-        row.push(window.WYReports?.issue(r)?'':Number(r.score) || 0, breakdownTextOf(r));
+      const details = hasDetail ? detailLinesOf(p).join('\n') : '';
+      const incomplete = p.total.score === '';
+      const row = [
+        { v: p.name, s: 5 },
+        { v: p.cls, s: 2 },
+        { v: incomplete ? '' : p.obj.score + '/' + p.obj.full, s: 2 },
+        { v: incomplete ? '' : p.subj.score + '/' + p.subj.full, s: 2 },
+        { v: incomplete ? '' : p.total.score, s: 2 }
+      ];
+      qCols.forEach((q) => {
+        const r = byNum.get(q.key);
+        row.push({ v: !r || incomplete || window.WYReports?.issue(r) ? '' : Number(r.score) || 0, s: 2 });
       });
-      out.push(row);
+      if (hasDetail) row.push({ v: details, s: 4 });
+      row.push({ v: p.advice, s: 4 });
+      rows.push(row);
+      const lines = Math.max(linesFor(details, DETAIL_W), linesFor(p.advice, ADVICE_W), 1);
+      heights.push(Math.min(170, Math.max(20, lines * 14 + 6)));
     });
-    return out;
+    return { rows, heights };
   };
 
   // 页签 1：按文件顺序（原有行为）；页签 2：按总分降序；
   // 页签 3：按班级排序（年级 → 班号 → 姓名，未分班的排最后）
-  const fileRows = buildRows(people);
+  const fileData = buildRows(people);
   const byScore = people.slice().sort((a, b) => (b.total.score || 0) - (a.total.score || 0));
-  const scoreRows = buildRows(byScore);
-  const classRows = buildRows(sortPeopleByClass(people));
+  const scoreData = buildRows(byScore);
+  const classData = buildRows(sortPeopleByClass(people));
 
-  const columns = [
-    { width: 14 }, { width: 7 }, { width: 8 }, { width: 52 }
-  ];
-  qCols.forEach(() => { columns.push({ width: 8 }, { width: 34 }); });
+  const columns = [{ width: 10 }, { width: 6.5 }, { width: 9 }, { width: 9 }, { width: 7 }];
+  qCols.forEach(() => columns.push({ width: 7.5 }));
+  if (hasDetail) columns.push({ width: DETAIL_W });
+  columns.push({ width: ADVICE_W });
 
-  const bytes = X.build({
-    sheets: [
-      { name: '按文件顺序', columns, rows: fileRows, headerRows: 2, grid: true },
-      { name: '按成绩排序', columns, rows: scoreRows, headerRows: 2, grid: true },
-      { name: '按班级排序', columns, rows: classRows, headerRows: 2, grid: true }
-    ]
+  const mkSheet = (name, d) => ({
+    name, columns, rows: d.rows, headerRows: 1, headerStyle: 3, grid: true,
+    rowHeights: d.heights, freezeX: 1, freezeY: 1,
+    filter: 'A1:' + X.colLetter(columns.length) + d.rows.length
   });
+  const bytes = X.build({ sheets: [mkSheet('按文件顺序', fileData), mkSheet('按成绩排序', scoreData), mkSheet('按班级排序', classData)] });
   download('评分明细_' + new Date().toISOString().slice(0, 10) + '.xlsx', bytes,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   toast('评分明细已导出' + (useAi ? '（教师建议由 AI 生成）' : '（教师建议由本地规则生成）'), 'ok', 4000);

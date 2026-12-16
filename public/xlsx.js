@@ -237,10 +237,16 @@
     var out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'];
 
-    // 非 grid 模式才冻结首行；登记表不需要冻结
-    if (!grid) {
-      out.push('<sheetViews><sheetView workbookViewId="0"><pane ySplit="' + headerRows +
-        '" topLeftCell="A' + (headerRows + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>');
+    // 冻结：非 grid 默认冻表头；grid 模式仅在显式给 freezeX/freezeY 时冻结（登记表默认不动）。
+    // 2.8.x 评分明细需要「表头+姓名列」双向冻结。
+    var fx = Math.max(0, Math.round(sheet.freezeX || 0));
+    var fy = sheet.freezeY !== undefined ? Math.max(0, Math.round(sheet.freezeY)) : (grid ? 0 : headerRows);
+    if (fx || fy) {
+      var activePane = (fx && fy) ? 'bottomRight' : (fy ? 'bottomLeft' : 'topRight');
+      out.push('<sheetViews><sheetView workbookViewId="0"><pane' +
+        (fx ? ' xSplit="' + fx + '"' : '') + (fy ? ' ySplit="' + fy + '"' : '') +
+        ' topLeftCell="' + colLetter(fx + 1) + (fy + 1) + '" activePane="' + activePane +
+        '" state="frozen"/></sheetView></sheetViews>');
     }
 
     // 列宽
@@ -259,39 +265,61 @@
       rows.forEach(function (row) { maxCols = Math.max(maxCols, Array.isArray(row) ? row.length : 0); });
     }
 
+    // 2.8.x 逐格样式/行高：单元格可写 {v, s} 对象指定样式；rowHeights 与 rows 对齐（null=默认）
+    var rowHeights = Array.isArray(sheet.rowHeights) ? sheet.rowHeights : null;
     out.push('<sheetData>');
     rows.forEach(function (row, ri) {
       var cells = Array.isArray(row) ? row : [];
-      var styleId = grid ? gridStyle : (ri < headerRows ? 1 : 0);
+      var styleId = grid ? (sheet.headerStyle && ri < headerRows ? sheet.headerStyle : gridStyle)
+        : (ri < headerRows ? 1 : 0);
       var nCols = grid ? maxCols : cells.length;
-      var rowXml = '<row r="' + (ri + 1) + '">';
+      var rh = rowHeights && rowHeights[ri];
+      var rowXml = '<row r="' + (ri + 1) + '"' + (rh ? ' ht="' + rh + '" customHeight="1"' : '') + '>';
       for (var ci = 0; ci < nCols; ci++) {
-        rowXml += cellXml(colLetter(ci + 1) + (ri + 1), cells[ci], styleId);
+        var cell = cells[ci];
+        if (cell && typeof cell === 'object' && !Array.isArray(cell) && ('v' in cell || 's' in cell)) {
+          rowXml += cellXml(colLetter(ci + 1) + (ri + 1), cell.v, cell.s !== undefined ? cell.s : styleId);
+        } else {
+          rowXml += cellXml(colLetter(ci + 1) + (ri + 1), cell, styleId);
+        }
       }
       rowXml += '</row>';
       out.push(rowXml);
     });
-    out.push('</sheetData></worksheet>');
+    out.push('</sheetData>');
+    // 自动筛选（CT_Worksheet 顺序：sheetData → autoFilter → mergeCells）
+    if (sheet.filter) out.push('<autoFilter ref="' + escapeXml(String(sheet.filter)) + '"/>');
+    if (Array.isArray(sheet.merges) && sheet.merges.length) {
+      out.push('<mergeCells count="' + sheet.merges.length + '">' +
+        sheet.merges.map(function (m) { return '<mergeCell ref="' + escapeXml(String(m)) + '"/>'; }).join('') +
+        '</mergeCells>');
+    }
+    out.push('</worksheet>');
     return out.join('');
   }
 
   var STYLES_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-    '<fonts count="3">' +
+    '<fonts count="4">' +
     '<font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>' +
     '<font><b/><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>' +
     '<font><sz val="10"/><color theme="1"/><name val="等线"/><family val="3"/><charset val="134"/></font>' +
+    '<font><b/><sz val="10"/><color theme="1"/><name val="等线"/><family val="3"/><charset val="134"/></font>' +
     '</fonts>' +
-    '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE8EFEA"/><bgColor indexed="64"/></patternFill></fill></fills>' +
     '<borders count="2">' +
     '<border><left/><right/><top/><bottom/><diagonal/></border>' +
     '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border>' +
     '</borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="3">' +
+    '<cellXfs count="6">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
     '<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>' +
     '</cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>';

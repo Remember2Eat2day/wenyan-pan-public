@@ -508,8 +508,9 @@ t('评分明细导出：整体教师建议 + 主观题得分点明细', () => {
   assert.ok(html.indexOf('AI 教师建议') >= 0, '缺少 AI 教师建议勾选项');
   assert.ok(js.indexOf('async function exportScoreDetail()') >= 0, '缺少评分明细导出实现');
   assert.ok(js.indexOf("'教师建议（整体）'") >= 0, '教师建议应为整体一段，不按题拆分');
-  assert.ok(js.indexOf('headerRows: 2') >= 0, '评分明细应为两行表头');
-  assert.ok(js.indexOf("'得分', '得分点明细'") >= 0, '题号列下应有得分/得分点明细子列');
+  assert.ok(js.indexOf('headerRows: 1, headerStyle: 3') >= 0, '评分明细应为单行表头+独立表头样式（2.8.x 改版）');
+  assert.ok(js.indexOf("'客观题', '主观题', '总分'") >= 0 && js.indexOf("'得分点明细'") >= 0,
+    '2.8.x 结构：客观/主观小计列可核对总分，得分点明细合并单列按题分行');
   assert.ok(js.indexOf('function buildLocalAdviceRaw(student)') >= 0, '缺少本地规则建议');
   assert.ok(js.indexOf('if (useAi)') >= 0 && js.indexOf("'/api/advice'") >= 0, '未接入 AI 建议接口');
   assert.ok(js.indexOf('if (!advice) advice = buildLocalAdviceRaw(student)') >= 0, 'AI 失败应回落本地规则且不中断导出');
@@ -2850,8 +2851,8 @@ t('成绩与评分明细均双页签且建议只生成一次', () => {
     '两个导出都含成绩/文件顺序页签');
   assert.ok(js.indexOf('const byScore = people.slice().sort') >= 0,
     '降序页签按总分降序');
-  assert.ok(js.indexOf('p.advice = advices[i]') >= 0 && js.indexOf('const row = [p.name, p.cls, p.total.score, p.advice]') >= 0,
-    '教师建议挂到学生对象，排序后跟着人走');
+  assert.ok(js.indexOf('p.advice = advices[i]') >= 0 && js.indexOf('{ v: p.advice, s: 4 }') >= 0,
+    '教师建议挂到学生对象，排序后跟着人走（2.8.x 行构造）');
 });
 
 console.log('\n[题号小问处理选项 + family 兜底 1.2.2]');

@@ -159,5 +159,53 @@ t('grid 模式：细边框样式与居中、无冻结', () => {
   assert.ok(text.indexOf('s="2"') >= 0, '单元格应使用网格样式');
 });
 
+console.log('\n[2.8.x 样式扩展]');
+t('单元格对象 {v,s} 指定样式；普通值仍用默认样式', () => {
+  const bytes = X.build({ sheets: [{ name: 'T', grid: true, rows: [[{ v: '长文本', s: 4 }, '普通', { v: 5, s: 2 }]] }] });
+  const text = Buffer.from(bytes).toString('utf8');
+  assert.ok(text.indexOf('<c r="A1" s="4" t="inlineStr">') >= 0, '指定样式生效');
+  assert.ok(text.indexOf('<c r="B1" s="2" t="inlineStr">') >= 0, '普通值走 grid 默认');
+  assert.ok(text.indexOf('<c r="C1" s="2"><v>5</v>') >= 0, '数字+样式');
+});
+
+t('rowHeights 写入 ht+customHeight，null 走默认', () => {
+  const bytes = X.build({ sheets: [{ name: 'T', grid: true, rows: [['a'], ['b'], ['c']], rowHeights: [42, null, 20] }] });
+  const text = Buffer.from(bytes).toString('utf8');
+  assert.ok(text.indexOf('<row r="1" ht="42" customHeight="1">') >= 0);
+  assert.ok(text.indexOf('<row r="2">') >= 0, 'null 行不设高');
+  assert.ok(text.indexOf('<row r="3" ht="20" customHeight="1">') >= 0);
+});
+
+t('headerStyle：grid 表头行用独立样式', () => {
+  const bytes = X.build({ sheets: [{ name: 'T', grid: true, headerRows: 1, headerStyle: 3, rows: [['列'], ['值']] }] });
+  const text = Buffer.from(bytes).toString('utf8');
+  assert.ok(text.indexOf('<c r="A1" s="3"') >= 0, '表头样式 3');
+  assert.ok(text.indexOf('<c r="A2" s="2"') >= 0, '数据仍样式 2');
+});
+
+t('merges / filter / 双向冻结 XML 齐全且顺序合法', () => {
+  const bytes = X.build({
+    sheets: [{
+      name: 'T', grid: true, headerRows: 1, headerStyle: 3, freezeX: 1, freezeY: 1,
+      rows: [['a', 'b'], ['c', 'd']], merges: ['B1:C1'], filter: 'A1:B2'
+    }]
+  });
+  const text = Buffer.from(bytes).toString('utf8');
+  assert.ok(text.indexOf('xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"') >= 0, '双向冻结窗格');
+  assert.ok(text.indexOf('<autoFilter ref="A1:B2"/>') >= 0, '自动筛选');
+  assert.ok(text.indexOf('<mergeCells count="1"><mergeCell ref="B1:C1"/></mergeCells>') >= 0, '合并单元格');
+  assert.ok(text.indexOf('<autoFilter') < text.indexOf('<mergeCells'), 'CT_Worksheet 顺序：autoFilter 在 mergeCells 前');
+  assert.ok(text.indexOf('</sheetData><autoFilter') >= 0, 'autoFilter 紧跟 sheetData');
+});
+
+t('样式表含表头加粗底色、长文本换行、左对齐样式', () => {
+  const bytes = X.build({ sheets: [{ name: 'T', grid: true, rows: [['x']] }] });
+  const text = Buffer.from(bytes).toString('utf8');
+  assert.ok(text.indexOf('wrapText="1"') >= 0, '存在换行样式');
+  assert.ok(text.indexOf('horizontal="left" vertical="top" wrapText="1"') >= 0, '长文本左上换行');
+  assert.ok(text.indexOf('horizontal="left" vertical="center"') >= 0, '姓名左居中');
+  assert.ok(text.indexOf('FFE8EFEA') >= 0, '表头底色');
+});
+
 console.log(`\n结果：${passed} 通过 / ${failed} 失败\n`);
 process.exit(failed ? 1 : 0);

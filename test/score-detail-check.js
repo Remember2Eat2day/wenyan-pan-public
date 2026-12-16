@@ -162,23 +162,37 @@ class Cdp {
     'import openpyxl,json,sys',
     'wb=openpyxl.load_workbook(sys.argv[1])',
     'ws=wb["按文件顺序"]',
-    'print(json.dumps({"sheet":wb.sheetnames,"rows":[list(r) for r in ws.iter_rows(values_only=True)]},ensure_ascii=False))'
+    'a3=ws["G3"].alignment if ws.max_column>=7 else None',
+    'print(json.dumps({"sheet":wb.sheetnames,"rows":[list(r) for r in ws.iter_rows(values_only=True)],',
+    ' "freeze":ws.freeze_panes,"filter":ws.auto_filter.ref,',
+    ' "h3":ws.row_dimensions[3].height if 3 in ws.row_dimensions else None,',
+    ' "hdrBold":ws["A1"].font.bold,"hdrWrap":ws["A1"].alignment.wrap_text},ensure_ascii=False))'
   ].join('\n');
   const { execFileSync } = require('child_process');
   const parsed = JSON.parse(execFileSync('python', ['-c', pyCode, tmp], { encoding: 'utf8' }));
   console.log('评分明细表头/数据:', JSON.stringify(parsed));
   check('评分明细保留三种排序', parsed.sheet.join('|')==='按文件顺序|按成绩排序|按班级排序',parsed.sheet);
-  const r1h = parsed.rows[0], r2h = parsed.rows[1];
-  check('两行表头：姓名/班级/总分/整体教师建议 + 题号与得分点子列',
-    r1h.slice(0, 4).join('|') === '姓名|班级|总分|教师建议（整体）' &&
-    r1h.slice(4).some((x) => String(x).indexOf('16.1') >= 0) &&
-    r2h.slice(4).some((x) => String(x).indexOf('得分点明细') >= 0), { r1h, r2h });
-  const rowA = parsed.rows[2];
+  // 2.8.x 改版断言：单行表头 + 小计列 + 明细合并列 + 样式四件套
+  const r1h = parsed.rows[0];
+  check('单行表头：姓名/班级/客观/主观/总分 + 文本题号（带满分）+ 得分点明细 + 教师建议',
+    r1h.slice(0, 5).join('|') === '姓名|班级|客观题|主观题|总分' &&
+    String(r1h[5]).indexOf('16（1）') === 0 && String(r1h[5]).indexOf('分') > 0 &&
+    r1h.some((x) => String(x).indexOf('得分点明细') >= 0) &&
+    String(r1h[r1h.length - 1]).indexOf('教师建议') >= 0, { r1h });
+  check('冻结表头+姓名列且开自动筛选', parsed.freeze === 'B2' && /^A1:[A-Z]+\d+$/.test(parsed.filter || ''), parsed);
+  check('表头加粗且换行', parsed.hdrBold === true && parsed.hdrWrap === true, parsed);
+  check('数据行有按内容估算的行高', typeof parsed.h3 === 'number' && parsed.h3 >= 20, { h3: parsed.h3 });
+  const rowA = parsed.rows[1];
   check('教师建议为整体一段（≤100字）且不评价字迹',
-    typeof rowA[3] === 'string' && rowA[3].length > 0 && rowA[3].length <= 100 &&
-    rowA[3].indexOf('字迹') < 0, { advice: rowA[3], len: rowA[3] && rowA[3].length });
-  check('主观题单元格含得分与得分点明细',
-    rowA.length >= 6 && Number.isFinite(rowA[4]) && String(rowA[5]).indexOf('背景') >= 0, rowA.slice(0, 6));
+    typeof rowA[rowA.length - 1] === 'string' && rowA[rowA.length - 1].length > 0 &&
+    rowA[rowA.length - 1].length <= 100 && rowA[rowA.length - 1].indexOf('字迹') < 0,
+    { advice: rowA[rowA.length - 1] });
+  check('客观/主观小计可核对：总分=客观+主观，明细列按题分行含换行',
+    /^\d+(\.\d+)?\/\d+$/.test(String(rowA[2])) && /^\d+(\.\d+)?\/\d+$/.test(String(rowA[3])) &&
+    Number.isFinite(rowA[4]) &&
+    String(rowA[5]).indexOf('背景') < 0 && // 明细不再挤占题号列
+    String(rowA[rowA.length - 2]).indexOf('\n') >= 0 && String(rowA[rowA.length - 2]).indexOf('16（1）') >= 0,
+    rowA.slice(0, 6).concat([rowA[rowA.length - 2]]));
   fs.unlinkSync(tmp);
 
   /* ---------- 4) AI 建议接口（演示通道） ---------- */
