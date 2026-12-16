@@ -128,6 +128,7 @@ class Cdp {
     ]);
     state.files = [mkFile('程芊淋.png', r1), mkFile('李明.png', r2)];
     state.activeFileId = state.files[0].id;
+    state.grading.questions = []; // 清掉默认 Q1–Q5 题库，否则 combinedResults 会补出额外列（seed 旧账）
     state.channel.channel = 'demo';
     renderSheetList(); renderScores(); renderStats();
     return { groups: buildGroups().length, done: doneGroups().length };
@@ -170,6 +171,7 @@ class Cdp {
     ' "h3":ws.row_dimensions[3].height if 3 in ws.row_dimensions else None,',
     ' "orient":ws.page_setup.orientation,"fitW":str(ws.page_setup.fitToWidth),"fitH":str(ws.page_setup.fitToHeight),',
     ' "fitToPage":bool(ws.sheet_properties.pageSetUpPr.fitToPage) if ws.sheet_properties.pageSetUpPr else None,',
+    ' "mL":ws.page_margins.left,"mR":ws.page_margins.right,"mT":ws.page_margins.top,"mB":ws.page_margins.bottom,',
     ' "hdrBold":ws["A1"].font.bold,"hdrWrap":ws["A1"].alignment.wrap_text},ensure_ascii=False))'
   ].join('\n');
   const { execFileSync } = require('child_process');
@@ -192,6 +194,10 @@ class Cdp {
     parsed.rows[5].every((x) => x === null || x === ''), { rows: parsed.rows.length });
   check('横向 A4 + 按宽度缩放到一页宽（页面视图不溢出）',
     parsed.orient === 'landscape' && parsed.fitW === '1' && parsed.fitH === '0' && parsed.fitToPage === true, parsed);
+  check('页边距四周压紧：左右 0.25in、上下 0.3in（用户拍板）',
+    Math.abs(parsed.mL - 0.25) < 1e-6 && Math.abs(parsed.mR - 0.25) < 1e-6 &&
+    Math.abs(parsed.mT - 0.3) < 1e-6 && Math.abs(parsed.mB - 0.3) < 1e-6,
+    { mL: parsed.mL, mR: parsed.mR, mT: parsed.mT, mB: parsed.mB });
   check('冻结表头+姓名列', parsed.freeze === 'B2', parsed);
   check('表头加粗且换行', parsed.hdrBold === true && parsed.hdrWrap === true, parsed);
   check('数据行有按内容估算的行高，间距行固定窄高', typeof parsed.h2 === 'number' && parsed.h2 >= 20 && parsed.h3 === 10, { h2: parsed.h2, h3: parsed.h3 });

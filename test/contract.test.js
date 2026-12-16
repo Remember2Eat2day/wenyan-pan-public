@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 /**
  * 前后端契约静态检查：node test/contract.test.js
@@ -525,6 +525,10 @@ t('评分明细导出：无教师建议列 + 得分点明细按大题号分行',
   assert.ok(js.indexOf('headerRows: 1, headerStyle: 3') >= 0, '评分明细应为单行表头+独立表头样式（2.8.x 改版）');
   assert.ok(js.indexOf("orientation: 'landscape'") >= 0 && js.indexOf('fitToWidth: 1') >= 0,
     '评分明细须横向 A4 并按宽度缩放到一页宽（页面视图不超页边）');
+  assert.ok(js.indexOf('margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.15, footer: 0.15 }') >= 0,
+    '评分明细页边距应为四周压紧：左右 0.25in、上下 0.3in（用户拍板）');
+  assert.ok(js.indexOf('(11.69 - 0.5) * 96') >= 0 && js.indexOf('(8.27 - 0.6) * 96') >= 0,
+    '可印宽/高须跟着边距同步，手动分页才不越界');
   assert.ok(js.indexOf('const CUT_W') < 0 && js.indexOf('mkGaps') < 0, '列间不留空白列（用户拍板：只留行距）');
   assert.ok(js.indexOf('rows.push(head.map((h) => ({ v: h, s: 3 })));') >= 0, '每个学生块须重复表头行');
   assert.ok(js.indexOf('const GAP_H = 10;') >= 0 && js.indexOf("rows.push(columns.map(() => ({ v: '', s: 0 })));") >= 0,
@@ -2302,13 +2306,22 @@ t('考试分析卡导出：报告 HTML / 重点错题<80% / AI 不评字迹 / pr
   assert.ok(js.indexOf('<h2>阅卷建议</h2>') >= 0, '分析卡标题应为「阅卷建议」');
   assert.ok(js.indexOf('AI 阅卷建议') < 0, '分析卡标题不应再带「AI」字样');
   assert.ok(js.indexOf('<h2>教师建议</h2>') < 0 && js.indexOf('.lines div') < 0, '分析卡教师建议手写区应已删去');
+  // 2.8.x 方案 A：重点错题表在知识点后加「评分明细」列（取 r.breakdown），版式放大
+  assert.ok(js.indexOf('<th>知识点</th><th>评分明细</th><th>错因</th>') >= 0, '重点错题表须加评分明细列（知识点后）');
+  assert.ok(js.indexOf('breakdown: breakdownTextOf(r)') >= 0 && js.indexOf("escHtml(f.breakdown || '—')") >= 0,
+    '评分明细列须取本题 breakdown（得分点 得分/满分）');
+  assert.ok(js.indexOf('const fillH = m.focus.length ? Math.max(40, Math.min(240, Math.round(400 / m.focus.length))) : 34;') >= 0,
+    '手写区行高须按错题条数自动均分');
+  assert.ok(js.indexOf('td.fill{height:100px}') >= 0 && js.indexOf('min-height:265mm') >= 0 &&
+    js.indexOf('.advice{font-size:14px;line-height:1.9') >= 0, '方案 A 版式：书写区加高 + 阅卷建议放大 + 页脚贴底');
   assert.ok(js.indexOf('x.rate < 0.8') >= 0 && js.indexOf('.slice(0, 5)') >= 0,
     '重点错题应只取主观题、得分率<80%、按得分率升序最多 5 题');
   assert.ok(js.indexOf('r._category !== \'objective\'') >= 0, '重点错题应排除客观题（仅主观题）');
   assert.ok(js.indexOf('<th>得分/总分</th>') >= 0 && js.indexOf('background:#8c8c8c') >= 0,
     '重点错题第二列应为得分/总分，且低分灰度加深到打印可见');
   assert.ok(js.indexOf('table-layout:fixed') >= 0 && js.indexOf('<colgroup>') >= 0
-    && js.indexOf('width:30%') >= 0, '重点错题表应固定列宽，把主要宽度留给错因/提升办法');
+    && js.indexOf('<col style="width:10%"><col style="width:11%"><col style="width:13%"><col style="width:26%"><col style="width:18%"><col style="width:22%">') >= 0,
+    '重点错题表应固定列宽（6 列重排：10/11/13/26/18/22）');
   assert.ok(js.indexOf('buildAdviceForPeople(people, useAi, { minChars: 120, maxChars: 200 })') >= 0,
     '考试分析卡的 AI 建议长度应为 120–200 字');
   assert.ok(adv.indexOf('o.maxChars') >= 0 && adv.indexOf('o.minChars') >= 0 && adv.indexOf('不少于 ') >= 0,

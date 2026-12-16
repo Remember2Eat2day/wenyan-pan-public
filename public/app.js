@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
  * 文砚判 · 前端工作台
  * ============================================================ */
 
@@ -15739,12 +15739,12 @@ function buildCardModel(g) {
       const full = Number(r.points) || 0, score = Number(r.score) || 0;
       const q = qMap[normalizeQid(r.qid)] || {};
       const kp = (q.knowledgePoints && (q.knowledgePoints.primary || q.knowledgePoints.secondary)) || '';
-      return { qid: String(r.qid), score, full, kp, rate: full > 0 ? score / full : 1 };
+      return { qid: String(r.qid), score, full, kp, rate: full > 0 ? score / full : 1, breakdown: breakdownTextOf(r) };
     })
     .filter((x) => x.full > 0 && x.rate < 0.8)
     .sort((a, b) => a.rate - b.rate)
     .slice(0, 5)
-    .map((x) => ({ qid: x.qid, got: x.score + ' / ' + x.full, kp: x.kp }));
+    .map((x) => ({ qid: x.qid, got: x.score + ' / ' + x.full, kp: x.kp, breakdown: x.breakdown }));
   return {
     exam: (state.currentTask && state.currentTask.examName) || '本次考试',
     name: cleanIdentityPart(res && res.studentName) || g.name,
@@ -15762,31 +15762,34 @@ function buildAnalysisCardHtml(m, advice) {
     ? m.subjCells.map((c) => '<div class="qc' + (c.low ? ' low' : '') + '"><b>' + escHtml(c.qid) + '</b><span>' + c.score + '/' + c.full + '</span></div>').join('')
     : '<span class="none">无主观题</span>';
   const objWrongHtml = m.objWrong.length ? m.objWrong.map((q) => '<span class="ow">' + escHtml(q) + '</span>').join('') : '<span class="none">全部正确</span>';
+  // 2.8.x 方案 A：手写区(错因/提升办法)按错题条数自动均分高度——5 条时 100px，少于 5 条按 500/n 加大（钳 40–240）
+  const fillH = m.focus.length ? Math.max(40, Math.min(240, Math.round(400 / m.focus.length))) : 34;
+  const fillTd = '<td class="fill" style="height:' + fillH + 'px"></td>';
   const focusRows = m.focus.length
-    ? m.focus.map((f) => '<tr><td>' + escHtml(f.qid) + '</td><td>' + escHtml(f.got) + '</td><td>' + escHtml(f.kp || '—') + '</td><td class="fill"></td><td class="fill"></td></tr>').join('')
-    : '<tr><td colspan="5" class="none">本次没有得分率低于 80% 的题目</td></tr>';
+    ? m.focus.map((f) => '<tr><td>' + escHtml(f.qid) + '</td><td>' + escHtml(f.got) + '</td><td>' + escHtml(f.kp || '—') + '</td><td class="bd">' + escHtml(f.breakdown || '—') + '</td>' + fillTd + fillTd + '</tr>').join('')
+    : '<tr><td colspan="6" class="none">本次没有得分率低于 80% 的题目</td></tr>';
   return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>' + escHtml(m.exam) + ' 考试分析卡</title><style>'
     + '@page{size:A4;margin:14mm}'
-    + 'body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#111;font-size:12px;margin:0}'
+    + 'body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#111;font-size:13.5px;margin:0;display:flex;flex-direction:column;min-height:265mm}'
     + '.head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:6px}'
     + '.head h1{font-size:18px;margin:0}.head .who{font-size:11px;color:#333;margin-top:3px}'
     + '.head .score{text-align:right}.head .score .big{font-size:24px;font-weight:700}.head .score .sub{font-size:11px;color:#333}'
-    + 'h2{font-size:12px;margin:14px 0 6px;color:#111}'
+    + 'h2{font-size:15px;margin:20px 0 7px;color:#111}'
     + '.row{display:flex;gap:4px;flex-wrap:nowrap}'
-    + '.qc{flex:1 1 0;min-width:0;text-align:center;border:1px solid #000;border-radius:3px;padding:2px 1px;font-size:10px;line-height:1.3}'
+    + '.qc{flex:1 1 0;min-width:0;text-align:center;border:1px solid #000;border-radius:3px;padding:3px 1px;font-size:11.5px;line-height:1.35}'
     + '.qc.low{background:#8c8c8c}.qc.low span{color:#000}.qc.low b{color:#000}.qc span{color:#333}'
-    + '.ow{display:inline-block;border:1px solid #000;background:#8c8c8c;border-radius:3px;padding:1px 7px;font-size:11px;margin-right:4px;color:#000}'
+    + '.ow{display:inline-block;border:1px solid #000;background:#8c8c8c;border-radius:3px;padding:2px 8px;font-size:12.5px;margin-right:4px;color:#000}'
     + '.none{color:#666;font-size:11px}'
-    + 'table{width:100%;border-collapse:collapse;margin-top:2px;table-layout:fixed}th,td{border:1px solid #000;padding:6px 6px;font-size:11px;text-align:left;vertical-align:top;word-break:break-word}'
-    + 'th{background:#eee}td.fill{height:34px}'
-    + '.advice{line-height:1.7;color:#222}'
-    + '.foot{margin-top:12px;text-align:right;color:#777;font-size:10px}'
+    + 'table{width:100%;border-collapse:collapse;margin-top:2px;table-layout:fixed}th,td{border:1px solid #000;padding:6px 6px;font-size:12.5px;text-align:left;vertical-align:top;word-break:break-word}'
+    + 'th{background:#eee}td.fill{height:100px}.bd{line-height:1.55}'
+    + '.advice{font-size:14px;line-height:1.9;color:#222;border-left:3px solid #8c8c8c;background:#f5f7f5;padding:7px 10px}'
+    + '.foot{margin-top:auto;text-align:right;color:#777;font-size:10px}'
     + '</style></head><body>'
     + '<div class="head"><div><h1>' + escHtml(m.exam) + ' 考试分析卡</h1><div class="who">' + escHtml(m.name) + '　' + escHtml(m.cls) + (m.sid ? '　学号 ' + escHtml(m.sid) : '') + '</div></div>'
     + '<div class="score"><div class="big">' + m.total + '<span style="font-size:12px;color:#666"> / ' + m.full + '</span></div><div class="sub">客观 ' + m.objScore + '/' + m.objFull + ' · 主观 ' + m.subjScore + '/' + m.subjFull + ' · 得分率 ' + m.rate + '%</div></div></div>'
     + '<h2>逐题得分</h2><div style="font-size:10px;color:#666">客观题 · 错题题号</div><div>' + objWrongHtml + '</div>'
     + '<div style="font-size:10px;color:#666;margin-top:6px">主观题 · 得分/总分（灰底=低于阈值）</div><div class="row">' + subjCellsHtml + '</div>'
-    + '<h2>重点错题</h2><table><colgroup><col style="width:8%"><col style="width:14%"><col style="width:18%"><col style="width:30%"><col style="width:30%"></colgroup><thead><tr><th>题号</th><th>得分/总分</th><th>知识点</th><th>错因</th><th>提升办法</th></tr></thead><tbody>' + focusRows + '</tbody></table>'
+    + '<h2>重点错题</h2><div style="font-size:10px;color:#666;margin-bottom:3px">评分明细 = 本题得分点（得分/满分）</div><table><colgroup><col style="width:10%"><col style="width:11%"><col style="width:13%"><col style="width:26%"><col style="width:18%"><col style="width:22%"></colgroup><thead><tr><th>题号</th><th>得分/总分</th><th>知识点</th><th>评分明细</th><th>错因</th><th>提升办法</th></tr></thead><tbody>' + focusRows + '</tbody></table>'
     + '<h2>阅卷建议</h2><div class="advice">' + escHtml(advice || '（未生成）') + '</div>'
     + '<div class="foot">文砚判 · 本次阅卷自动生成</div>'
     + '</body></html>';
@@ -16095,13 +16098,14 @@ async function exportScoreDetail() {
   const scoreData = buildRows(byScore);
   const classData = buildRows(sortPeopleByClass(people));
 
-  // A4 横向：29.7×21cm；页边距左右 0.4in、上下 0.5in。按宽度缩放一页宽，宽度绝不溢出。
+  // A4 横向：29.7×21cm；页边距四周压紧：左右 0.25in、上下 0.3in（页眉/页脚 0.15in，用户拍板）。
+  // 按宽度缩放一页宽，宽度绝不溢出；可印高按同一组边距算，手动分页才不越界。
   const PAGE = {
     orientation: 'landscape', paperSize: 9, fitToWidth: 1, fitToHeight: 0, center: true,
-    margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
+    margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.15, footer: 0.15 }
   };
-  const printableWpx = (11.69 - 0.8) * 96;   // A4 横向可印宽度（像素）
-  const printableHpx = (8.27 - 1.0) * 96;    // 可印高度
+  const printableWpx = (11.69 - 0.5) * 96;   // A4 横向可印宽度（像素）＝11.19in
+  const printableHpx = (8.27 - 0.6) * 96;    // A4 横向可印高度（像素）＝7.67in
   const totalWpx = columns.reduce((s, c) => s + c.width * 7 + 5, 0);
   const scale = Math.min(1, printableWpx / totalWpx);
   const rowBreaksOf = (d) => {
