@@ -12293,13 +12293,30 @@ function materializeIfNeeded(f, onDone) {
   return ensurePreviewData(f, onDone);
 }
 
+/** 2.9.x：识别结果卡片与「原卷预览」卡片上下对齐 —— 按实际 top 差动态补占位（页条 / 标题折行都算进去）。 */
+function syncOcrTopSpacer() {
+  const sp = $('#ocrTopSpacer');
+  const box = $('#ocrBox');
+  const pv = $('#previewWrap');
+  if (!sp || !box || !pv) return;
+  sp.style.height = '0px';
+  if (box.hidden) return;
+  const rb = typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect() : null;
+  const rp = typeof pv.getBoundingClientRect === 'function' ? pv.getBoundingClientRect() : null;
+  if (!rb || !rp || !(rb.top > 0) || !(rp.top > 0)) return; // 模拟 DOM / 隐藏列不量
+  const h = rp.top - rb.top;
+  if (h > 0.5) sp.style.height = Math.round(h) + 'px';
+}
+
 function renderPreview() {
   const wrap = $('#previewWrap');
   wrap.innerHTML = '';
+  wrap.classList.remove('can-pan');
   const f = activeFile();
   const who = $('#previewWho');
   if (who) who.textContent = f ? ('正在看：' + (displayNameOfFile(f) || f.name || '')) : '';
   renderPreviewPageBar(f);
+  syncOcrTopSpacer();
   if (!f) {
     // 空态不是"一块空框"：给一句状态 + 三条接下来能做的事（1.3.4 美观 A 项）
     const box = el('div', 'empty preview-empty');
@@ -12328,6 +12345,8 @@ function renderPreview() {
   const img = document.createElement('img');
   img.src = f.dataUrl;
   img.alt = f.name;
+  img.draggable = false;
+  img.style.userSelect = 'none';
   // 自适应容器：按可用空间等比缩放，再叠加用户缩放倍数
   const availW = Math.max(120, (wrap.clientWidth || 640) - 24);
   const availH = Math.max(160, (wrap.clientHeight || 420) - 24);
@@ -12340,6 +12359,8 @@ function renderPreview() {
   img.style.transform = `rotate(${state.rotation}deg)`;
   wrap.appendChild(img);
   $('#zoomLabel').textContent = Math.round(previewZoom * 100) + '%';
+  // 放大后内容超出容器 → 可拖拽平移，显示 grab 光标
+  wrap.classList.toggle('can-pan', wrap.scrollWidth > wrap.clientWidth + 1 || wrap.scrollHeight > wrap.clientHeight + 1);
 }
 
 function renderOcr() {
@@ -12347,9 +12368,10 @@ function renderOcr() {
   const list = $('#ocrList');
   const raw = $('#rawBox');
   const f = activeFile();
-  if (!f || !f.result) { box.hidden = true; return; }
+  if (!f || !f.result) { box.hidden = true; syncOcrTopSpacer(); return; }
   box.hidden = false;
   list.innerHTML = '';
+  syncOcrTopSpacer();
 
   // 题区识别概览。旧档案仍可查阅原有结果。
   const res0 = f.result;
@@ -17336,11 +17358,13 @@ function bindEvents() {
     }, { passive: false });
     let panning = null;
     stage.addEventListener('mousedown', (ev) => {
-      if (ev.code === 'Space' || ev.button === 1) {
-        ev.preventDefault();
-        panning = { x: ev.clientX, y: ev.clientY, left: stage.scrollLeft, top: stage.scrollTop };
-        stage.classList.add('panning');
-      }
+      // 原卷预览：左键直接拖拽平移（放大后内容超出容器才生效）；标注/机读区仍保留原判定，免得干扰画框。
+      const previewDrag = scope === 'preview' && ev.button === 0;
+      if (!(previewDrag || ev.code === 'Space' || ev.button === 1)) return;
+      if (scope === 'preview' && stage.scrollWidth <= stage.clientWidth + 1 && stage.scrollHeight <= stage.clientHeight + 1) return;
+      ev.preventDefault();
+      panning = { x: ev.clientX, y: ev.clientY, left: stage.scrollLeft, top: stage.scrollTop };
+      stage.classList.add('panning');
     });
     window.addEventListener('mousemove', (ev) => {
       if (!panning) return;

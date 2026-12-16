@@ -4306,8 +4306,9 @@ body:not(.dark) .confirm-card {
 /* ============================================================
    2.9.x 评阅情况改版：原卷优先三栏 + 强选中态 + 选择题紧凑格
    ============================================================ */
-.pane-col.preview-col { flex: 1 1 auto; min-width: 0; }
-.pane-col.ocr-col { flex: 0 0 288px; max-width: 288px; min-width: 0; }
+.pane-col.preview-col { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.pane-col.ocr-col { flex: 0 0 360px; max-width: 360px; min-width: 0; min-height: 0; }
+.ocr-top-spacer { flex: 0 0 auto; height: 0; }
 .ocr-col .ocr-box { margin-top: 0; flex: 1 1 auto; max-height: none; min-height: 0; overflow: auto; }
 .ocr-col .ocr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ocr-col .ocr-head .muted { font-weight: var(--fw-regular); }
@@ -4343,3 +4344,9 @@ body:not(.dark) .confirm-card {
 .score-kpi.lost .v { color: var(--danger); }
 /* 彩色方块是纯装饰、无图例，去掉 */
 .score-card::before, .score-card::after { content: none !important; display: none !important; }
+
+/* 2.9.x 原卷预览：支持鼠标左键直接拖拽平移（放大后可拖动；抓取/抓取中光标） */
+.preview-wrap.can-pan { cursor: grab; }
+.preview-wrap.can-pan.panning { cursor: grabbing; }
+.preview-wrap.panning { user-select: none; }
+.preview-wrap img { user-select: none; -webkit-user-drag: none; }
