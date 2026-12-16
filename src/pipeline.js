@@ -1069,7 +1069,7 @@ function normalizePlainTranscript(content) {
  * 这里补一次「回炉」：只挑最可疑的几块（默认每卷最多 8 块），用增强裁图（rereadDataUrl）
  * 重新抄写；两次一致 → 提高置信度；有差异 → 采用重读结果、降置信度并写 note 请核对。
  * 默认关闭的原因：多花 1 次视觉请求；只对可疑块触发，正常卷零影响。 */
-const REREAD_CONF_THRESHOLD = 0.75;
+const REREAD_CONF_THRESHOLD = 0.5;
 const REREAD_MAX_PER_SHEET = 8;
 
 /** 识别结果是否值得回炉重读：置信度低、note 提到看不清、或答案里有 □。 */

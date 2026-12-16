@@ -632,7 +632,7 @@
             <div class="notice warn lowconf-banner" id="lowConfBanner" hidden>
               <div class="lowconf-text">
                 <b id="lowConfTitle">低置信度答卷 0 份</b>
-                <span class="muted">有区域的识别置信度 &lt; <span id="lowConfThreshold">0.75</span> · 阈值在 ③ 高级设置 里改</span>
+                <span class="muted">有区域的识别置信度 &lt; <span id="lowConfThreshold">0.5</span> · 阈值在 ③ 高级设置 里改</span>
               </div>
               <button type="button" class="btn btn-primary btn-sm" id="btnRereadLowConf">重阅低置信度答卷（0 份）</button>
             </div>
@@ -1061,7 +1061,7 @@
             <label class="field"><span>低置信度重读阈值</span><input type="number" id="cfgRereadThreshold" step="0.05" min="0" max="1" /></label>
             <label class="field field-check"><input type="checkbox" id="cfgRereadAuto" /><span>自动重读低置信度区域</span></label>
           </div>
-          <small class="field-hint" id="rereadHint">识别置信度低于这个值时，自动用增强图再读一次（每卷最多 8 块）；关掉勾选则不自动重读，仍可在答题卡列表里手动重阅。</small>
+          <small class="field-hint" id="rereadHint">识别置信度低于这个值时，自动用增强图再读一次（每卷最多 8 块，默认 0.5）；关掉勾选则不自动重读，仍可在答题卡列表里手动重阅。</small>
           <h5 class="adv-h">按题指定接入</h5>
             <details class="set-group sub" id="qchFold" data-fold="qch">
               <summary>

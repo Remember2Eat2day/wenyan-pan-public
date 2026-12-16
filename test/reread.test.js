@@ -10,7 +10,8 @@ const P = require('../src/pipeline');
 const { buildRegionRereadMessages } = require('../src/prompts');
 
 test('needsReread：低置信 / note 看不清 / 含 □ / 失败 才重读', () => {
-  assert.equal(P.needsReread({ confidence: 0.74, answer: 'x' }), true);
+  assert.equal(P.needsReread({ confidence: 0.45, answer: 'x' }), true);
+  assert.equal(P.needsReread({ confidence: 0.55, answer: 'x' }), false, '默认阈值 0.5，0.55 不触发');
   assert.equal(P.needsReread({ confidence: 0.9, answer: '正常答案' }), false);
   assert.equal(P.needsReread({ confidence: 0.9, answer: '正常答案', note: '字迹模糊' }), true);
   assert.equal(P.needsReread({ confidence: 0.9, answer: '这里有□字' }), true);
@@ -130,7 +131,7 @@ test('多块同题：两块都空白 → confidence 为 null（不是 0），提
   assert.ok(it.note.includes('疑似空白，未发送模型'), '原提示保留');
   assert.equal(P.needsReread(it), false);
   assert.equal(P.needsReread({ answer: 'x', confidence: null, note: '' }), false, 'null 不能被 Number(null)=0 当低置信度');
-  assert.equal(P.needsReread({ answer: 'x', confidence: 0.5, note: '' }), true, '真正的低置信度仍然会重读');
+  assert.equal(P.needsReread({ answer: 'x', confidence: 0.3, note: '' }), true, '真正的低置信度仍然会重读');
   const norm = P.normalizeItems([it], [{ id: '17（1）' }]);
   assert.equal(norm.items[0].confidence, null, 'normalizeItems 不能把 null 压回 0');
 });

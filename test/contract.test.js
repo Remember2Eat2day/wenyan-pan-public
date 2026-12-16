@@ -3023,7 +3023,7 @@ t('学段字段、白名单与前后端清单一致', () => {
   presets.SUBJECTS.forEach((s) => assert.ok(frontSubjects.indexOf("'" + s + "'") >= 0, '前端 SUBJECTS 缺少：' + s));
   assert.ok(js.indexOf("const STAGES = ['初中', '高中']") >= 0, '前端 STAGES 常量缺失');
   assert.ok(js.indexOf("subject: '', stage: ''") >= 0, 'state.grading 默认值需含 subject 与 stage');
-  assert.ok(js.indexOf("grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '', rereadThreshold: 0.75, rereadAuto: true }") >= 0,
+  assert.ok(js.indexOf("grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '', rereadThreshold: 0.5, rereadAuto: true }") >= 0,
     'state 默认 grading 未带 stage');
   // 白名单外一律归零（含伪造长文本 / 提示词注入尝试）
   assert.deepStrictEqual(presets.normalizeScope({ subject: '化学', stage: '高中' }), { subject: '化学', stage: '高中' });

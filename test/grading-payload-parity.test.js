@@ -32,7 +32,7 @@ test('gradingSnapshot 含总体说明及所有判分字段', () => {
     'confidenceThreshold', 'ignoreRedInk', 'materials', 'notes', 'questionChannels', 'questions', 'rounding', 'stage', 'subject',
     'rereadThreshold', 'rereadAuto'
   ].sort(), 'grading 段字段集不符：' + Object.keys(g).join(','));
-  assert.strictEqual(g.rereadThreshold, 0.75, '阈值默认 0.75');
+  assert.strictEqual(g.rereadThreshold, 0.5, '阈值默认 0.5');
   assert.strictEqual(g.rereadAuto, true, '自动重读默认开');
 });
 

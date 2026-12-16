@@ -66,7 +66,7 @@ const state = {
   // 按题号指定判分接入（1.3.1，进阶项）：{ enabled, rules:[{ qid, profileId }] }
   // 只存题号与存档 id，不复制地址和 Key；单独一个 localStorage 键，不进设置导出。
   questionChannel: { enabled: false, rules: [] },
-  grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '', rereadThreshold: 0.75, rereadAuto: true },
+  grading: { questions: [], materials: {}, confidenceThreshold: 0.75, rounding: 0.5, notes: '', subject: '', stage: '', rereadThreshold: 0.5, rereadAuto: true },
   // 统计口径（学情稿 S3）：四个阈值 + 直方图桶数，独立于 channel，持久化在 settings.v1 的 stats 字段。
   stats: { passLine: 0.6, excellentLine: 0.85, weakThreshold: 0.6, minQuestions: 2, histBuckets: 6 },
   // AI 建议评价维度（按科目，老师可自定义）：独立持久化到 aidims.v1，不混进 channel/settings 主对象。
@@ -11184,10 +11184,10 @@ function sheetSearchKeyword() {
   const search = $('#sheetNameSearch');
   return search && search.value ? search.value.trim().toLowerCase() : '';
 }
-/** 2.9.x 低置信度重读阈值（高级设置，0–1，默认 0.75）。 */
+/** 2.9.x 低置信度重读阈值（高级设置，0–1，默认 0.5）。 */
 function rereadThresholdValue() {
   const v = Number(state.grading.rereadThreshold);
-  return Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0.75;
+  return Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0.5;
 }
 /** 答题卡列表「低置信度答卷」筛选 + 标签，只读现有结果，不调用模型；口径与后端 needsReread 一致。 */
 let sheetFilterMode = 'all';
