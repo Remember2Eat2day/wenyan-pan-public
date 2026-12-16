@@ -15932,16 +15932,15 @@ function resetAdviceUi() {
   const btn = $('#btnExportScoreDetail');
   if (btn) btn.textContent = '导出评分明细';
   setStepBadge('#adviceStepBadge', null);
-  const stop = $('#btnStopAdvice');
-  if (stop) stop.hidden = true;
 }
 
 async function ensureAdviceRuntime() { return true; }
 
 /**
  * 导出评分明细（2.8.x 改版）：单行表头横向表。
- * 姓名 | 班级 | 客观题 | 主观题 | 总分 | 逐题得分（列头带满分）| 得分点明细 | 教师建议（整体）
- * 长文本列自动换行、行高按内容估算、冻结表头+姓名、自动筛选；教师建议一名学生一段（≤100 字）。
+ * 姓名 | 班级 | 客观题 | 主观题 | 总分 | 逐题得分（列头带满分）| 得分点明细
+ * 长文本列自动换行、行高按内容估算、冻结表头+姓名、自动筛选。
+ * 教师建议不导出（用户拍板去掉；报告卡的手写建议不在本表；不再调用建议生成）。
  */
 async function exportScoreDetail() {
   const done = doneGroups();
@@ -15966,24 +15965,11 @@ async function exportScoreDetail() {
   });
 
   const qCols = reportColumns(people,true);
-  const useAi = !!(($('#chkAdviceAi') || {}).checked);
-  const stop = $('#btnStopAdvice');
-  if (stop) stop.hidden = !useAi;
-  adviceRunAbort = useAi ? new AbortController() : null;
-  let advices;
-  try {
-    advices = await buildAdviceForPeople(people, useAi);
-  } finally {
-    resetAdviceUi();
-    adviceRunAbort = null;
-  }
-  // 教师建议只生成一次，挂到学生对象上：两个页签共用，排序后建议跟着人走（1.2.1）。
-  people.forEach((p, i) => { p.advice = advices[i] || ''; });
 
   /* 2.8.x 评分明细改版（用户验收反馈的落地）：
      · 单行表头：不再两行错位；题号列头「16（1）」+换行满分，保持文本（16.1 数值歧义修复）
      · 客观/主观小计列：总分=客观+主观可核对（此前表内只有主观题，总分对不上逐题和）
-     · 每题一列得分；得分点明细合并为一列按题分行（人工题无明细不再拖整列空列）
+     · 每题一列得分；得分点明细合并为一列、按大题号分行（16、17、18 各一行，同一大题下小题归一行）
      · 长文本列自动换行 + 行高按内容估算；表头加粗底色；冻结表头+姓名列；自动筛选 */
   const dispLen = (s) => { let n = 0; for (const ch of String(s || '')) n += ch.codePointAt(0) > 0x2e7f ? 2 : 1; return n; };
   const linesFor = (text, width) => String(text || '').split('\n')
@@ -15995,19 +15981,28 @@ async function exportScoreDetail() {
     }
     return '';
   };
-  const detailLinesOf = (p) => p.results
-    .filter((r) => r._category !== 'objective')
-    .map((r) => ({ r, d: breakdownTextOf(r) }))
-    .filter((x) => x.d)
-    .map((x) => String(x.r.qid) + '：' + x.d);
+  // 2.8.x 按大题号分行：16、17、18 各占一行；同一大题下的小题明细并到这一行里（小题号仍保留可对照）
+  const majorOf = (qid) => { const m = String(qid || '').match(/^\s*(\d+)/); return m ? m[1] : String(qid || '').trim(); };
+  const detailLinesOf = (p) => {
+    const groups = new Map();
+    p.results.filter((r) => r._category !== 'objective').forEach((r) => {
+      const d = breakdownTextOf(r);
+      if (!d) return;
+      const base = majorOf(r.qid);
+      if (!groups.has(base)) groups.set(base, []);
+      const qid = String(r.qid);
+      groups.get(base).push(qid === base ? d : (qid + ' ' + d));
+    });
+    return Array.from(groups.entries())
+      .sort((a, b) => (Number(a[0]) - Number(b[0])) || String(a[0]).localeCompare(String(b[0]), 'zh', { numeric: true }))
+      .map(([base, parts]) => base + '：' + parts.join('；'));
+  };
   const hasDetail = people.some((p) => detailLinesOf(p).length);
   const DETAIL_W = 46;
-  const ADVICE_W = 46;
 
   const head = ['姓名', '班级', '客观题', '主观题', '总分'];
   qCols.forEach((q) => head.push(String(q.id) + '\n' + pointsOf(q.key) + '分'));
   if (hasDetail) head.push('得分点明细');
-  head.push('教师建议（整体）');
 
   const buildRows = (list) => {
     const rows = [head.slice()];
@@ -16032,9 +16027,8 @@ async function exportScoreDetail() {
         row.push({ v: !r || incomplete || window.WYReports?.issue(r) ? '' : Number(r.score) || 0, s: 2 });
       });
       if (hasDetail) row.push({ v: details, s: 4 });
-      row.push({ v: p.advice, s: 4 });
       rows.push(row);
-      const lines = Math.max(linesFor(details, DETAIL_W), linesFor(p.advice, ADVICE_W), 1);
+      const lines = Math.max(linesFor(details, DETAIL_W), 1);
       heights.push(Math.min(170, Math.max(20, lines * 14 + 6)));
     });
     return { rows, heights };
@@ -16050,7 +16044,6 @@ async function exportScoreDetail() {
   const columns = [{ width: 10 }, { width: 6.5 }, { width: 9 }, { width: 9 }, { width: 7 }];
   qCols.forEach(() => columns.push({ width: 7.5 }));
   if (hasDetail) columns.push({ width: DETAIL_W });
-  columns.push({ width: ADVICE_W });
 
   const mkSheet = (name, d) => ({
     name, columns, rows: d.rows, headerRows: 1, headerStyle: 3, grid: true,
@@ -16060,7 +16053,7 @@ async function exportScoreDetail() {
   const bytes = X.build({ sheets: [mkSheet('按文件顺序', fileData), mkSheet('按成绩排序', scoreData), mkSheet('按班级排序', classData)] });
   download('评分明细_' + new Date().toISOString().slice(0, 10) + '.xlsx', bytes,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  toast('评分明细已导出' + (useAi ? '（教师建议由 AI 生成）' : '（教师建议由本地规则生成）'), 'ok', 4000);
+  toast('评分明细已导出', 'ok', 4000);
   markSessionExported();
 }
 
@@ -17071,14 +17064,8 @@ function bindEvents() {
   if (btnMergeSheet) btnMergeSheet.addEventListener('click', mergeActiveSheetIntoPrev);
 
   $('#btnExportExcel').addEventListener('click', exportExcel);
-  $('#btnExportScoreDetail').addEventListener('click', () => {
-    if (!$('#chkAdviceAi').checked) { exportScoreDetail(); return; }
-    if (!confirm('将逐名学生调用所选模型生成整体教师建议（每人约 100 字），会消耗模型额度。\n\n若某次调用失败，会自动改用本地规则生成该生建议，不影响导出；可随时点「停止生成」中断。确定继续吗？')) return;
-    exportScoreDetail();
-  });
-  $('#btnStopAdvice').addEventListener('click', () => {
-    if (adviceRunAbort) { adviceRunAbort.abort(); toast('正在停止建议生成，已完成的学生会保留', 'warn'); }
-  });
+  // 2.8.x 评分明细去掉教师建议列：导出不再逐生调用模型生成建议（无确认框、无进度提示）
+  $('#btnExportScoreDetail').addEventListener('click', () => { exportScoreDetail(); });
   $('#btnExportCsv').addEventListener('click', exportCsv);
   $('#btnExportWeakness').addEventListener('click', exportWeaknessCsv);
   $('#btnExportWeaknessExcel').addEventListener('click', exportWeaknessExcel);

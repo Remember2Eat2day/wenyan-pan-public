@@ -6,7 +6,9 @@
     "cfgColumnMode",
     "cfgColumnMaxDim",
     "grpModel",
-    "grpRecog"
+    "grpRecog",
+    "chkAdviceAi",
+    "btnStopAdvice"
   ],
   "ids": [
     "accentName",

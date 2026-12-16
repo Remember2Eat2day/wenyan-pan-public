@@ -500,21 +500,23 @@ t('Excel 导出：班级成绩登记表（横向宽表）', () => {
   assert.ok(html.indexOf('导出学生成绩 Excel') >= 0, '成绩 Excel 按钮未更名');
 });
 
-t('评分明细导出：整体教师建议 + 主观题得分点明细', () => {
-  ['btnExportScoreDetail', 'chkAdviceAi', 'btnStopAdvice'].forEach((id) => {
+t('评分明细导出：无教师建议列 + 得分点明细按大题号分行', () => {
+  ['btnExportScoreDetail'].forEach((id) => {
     assert.ok(idSet.has(id), '缺少 id: ' + id);
   });
   assert.ok(html.indexOf('导出评分明细') >= 0, '缺少评分明细导出按钮');
-  assert.ok(html.indexOf('AI 教师建议') >= 0, '缺少 AI 教师建议勾选项');
+  assert.ok(html.indexOf('chkAdviceAi') < 0 && html.indexOf('btnStopAdvice') < 0,
+    '评分明细的教师建议控件应已移除（用户拍板去掉教师建议）');
   assert.ok(js.indexOf('async function exportScoreDetail()') >= 0, '缺少评分明细导出实现');
-  assert.ok(js.indexOf("'教师建议（整体）'") >= 0, '教师建议应为整体一段，不按题拆分');
+  assert.ok(js.indexOf("'教师建议（整体）'") < 0, '评分明细不应再导出教师建议列');
   assert.ok(js.indexOf('headerRows: 1, headerStyle: 3') >= 0, '评分明细应为单行表头+独立表头样式（2.8.x 改版）');
   assert.ok(js.indexOf("'客观题', '主观题', '总分'") >= 0 && js.indexOf("'得分点明细'") >= 0,
     '2.8.x 结构：客观/主观小计列可核对总分，得分点明细合并单列按题分行');
+  assert.ok(js.indexOf('const majorOf = (qid) =>') >= 0 && js.indexOf('majorOf(r.qid)') >= 0,
+    '得分点明细须按大题号（16、17、18）分行、同大题下小题并一行');
   assert.ok(js.indexOf('function buildLocalAdviceRaw(student)') >= 0, '缺少本地规则建议');
-  assert.ok(js.indexOf('if (useAi)') >= 0 && js.indexOf("'/api/advice'") >= 0, '未接入 AI 建议接口');
-  assert.ok(js.indexOf('if (!advice) advice = buildLocalAdviceRaw(student)') >= 0, 'AI 失败应回落本地规则且不中断导出');
-  assert.ok(js.indexOf('会自动改用本地规则生成该生建议') >= 0, '确认文案应与本地兜底行为一致');
+  assert.ok(js.indexOf("'/api/advice'") >= 0, 'AI 建议接口仍保留（报告卡导出用）');
+  assert.ok(js.indexOf('if (!advice) advice = buildLocalAdviceRaw(student)') >= 0, 'AI 失败应回落本地规则');
   const adviceSrc = fs.readFileSync(path.join(ROOT, 'src', 'advice.js'), 'utf8');
   assert.ok(adviceSrc.indexOf('严禁评价字迹') >= 0, '模型提示词应禁止字迹评价');
   assert.ok(adviceSrc.indexOf('ADVICE_MAX_CHARS = 100') >= 0, '建议应限制 100 字');
@@ -2846,13 +2848,13 @@ t('题号清单注入、硬过滤与写回拦截齐备', () => {
 });
 
 console.log('\n[两个成绩导出双页签 1.2.1]');
-t('成绩与评分明细均双页签且建议只生成一次', () => {
+t('成绩与评分明细均双页签；评分明细不再挂教师建议', () => {
   assert.ok(js.indexOf("name: '按成绩排序'") >= 0 && js.indexOf("name: '按文件顺序'") >= 0,
     '两个导出都含成绩/文件顺序页签');
   assert.ok(js.indexOf('const byScore = people.slice().sort') >= 0,
     '降序页签按总分降序');
-  assert.ok(js.indexOf('p.advice = advices[i]') >= 0 && js.indexOf('{ v: p.advice, s: 4 }') >= 0,
-    '教师建议挂到学生对象，排序后跟着人走（2.8.x 行构造）');
+  assert.ok(js.indexOf('p.advice = advices[i]') < 0 && js.indexOf('{ v: p.advice, s: 4 }') < 0,
+    '评分明细已去掉教师建议列（2.8.x 用户拍板），不再挂 advice、不再逐生生成建议');
 });
 
 console.log('\n[题号小问处理选项 + family 兜底 1.2.2]');

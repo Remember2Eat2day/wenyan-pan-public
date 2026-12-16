@@ -670,9 +670,7 @@
             <select id="scoreSheetSelect" class="mini-select" title="只切换左侧学生对应的评分结果，不影响「评阅情况」选中的答题卡"></select>
             <button class="btn btn-primary btn-sm" id="btnExportExcel">导出学生成绩 Excel</button>
             <button class="btn btn-secondary btn-sm" id="btnExportScoreDetail">导出评分明细</button>
-            <label class="mini-check" title="逐名学生调用模型生成整体教师建议（约 100 字），会消耗所选模型的额度；失败的学生留空，不影响导出"><input type="checkbox" id="chkAdviceAi" /> AI 教师建议</label>
             <span class="wy-step-badge" id="adviceStepBadge" hidden role="status" aria-live="polite"></span>
-            <button class="btn btn-ghost btn-sm" id="btnStopAdvice" hidden>停止生成</button>
             <button class="btn btn-ghost btn-sm" id="btnExportCsv">导出 CSV</button>
             <button class="btn btn-ghost btn-sm" id="btnExportJson">导出 JSON</button>
             <button class="btn btn-ghost btn-sm" id="btnPrint">打印</button>
