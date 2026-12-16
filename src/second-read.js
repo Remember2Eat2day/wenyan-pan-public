@@ -60,7 +60,7 @@ async function assess(q,it,channel,ask) {
     it.invalidPlan=!!q.pointPlan?.length;
     it.reviewIssue=initial.issue;
   }
-  const risk=it.reviewIssue || it.uncertain || initial.issue || it.scoreConflict || it.confidence<0.75 ||
+  const risk=it.reviewIssue || it.uncertain || initial.issue || it.scoreConflict || (it.confidence!=null && it.confidence<0.75) ||
     (initial.certainty!=null && initial.certainty<.75) || (initial.score===0 && String(it.answer||'').length>10);
   if (channel.reviewMode!=='strict' && !(channel.reviewMode==='balanced' && risk)) return;
   it.assessments=[{...initial,role:'初评'}];

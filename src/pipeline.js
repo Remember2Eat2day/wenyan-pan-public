@@ -186,7 +186,11 @@ function mergeDuplicateItems(items) {
     if (b && a) prev.answer = mergeAnswers(a, b);
     else if (b) prev.answer = b;
 
-    prev.confidence = Math.min(prev.confidence, it.confidence);
+    // 2.9.x：null = 判空（没有把握度数字），不要被 Math.min 当 0；只合并有数字的块。
+    const pc = prev.confidence, ic = it.confidence;
+    prev.confidence = (pc === null || pc === undefined)
+      ? (ic === null || ic === undefined ? null : ic)
+      : (ic === null || ic === undefined ? pc : Math.min(pc, ic));
     const notes = [prev.note, it.note].filter(Boolean);
     const uniqNotes = Array.from(new Set(notes.join('；').split('；').map((s) => s.trim()).filter(Boolean)));
     prev.note = uniqNotes.join('；');
@@ -332,7 +336,8 @@ function normalizeItems(rawItems, questions) {
       qidMode: hit.mode,
       qidNote: QID_MODE_TEXT[hit.mode] || '',
       answer,
-      confidence: clampConfidence(it.confidence),
+      // 2.9.x：显式 null = 判空，不是 0 把握；clampConfidence(null) 会变 0，这里必须原样保留。
+      confidence: it.confidence === null ? null : clampConfidence(it.confidence),
       note: it.note ? String(it.note).slice(0, 300) : '',
       uncertain: !!it.uncertain,
       pages: pages.length ? Array.from(new Set(pages)).sort((a, b) => a - b) : [1],
@@ -1074,7 +1079,9 @@ function needsReread(r, threshold) {
   // 空答案（空白区）不重读：兼容模式/常规模式对空白都会给 confidence 0，别让空白触发重读请求
   if (!String(r.answer || '').trim()) return false;
   const th = Number.isFinite(Number(threshold)) && Number(threshold) > 0 ? Number(threshold) : REREAD_CONF_THRESHOLD;
-  if ((Number(r.confidence) || 0) < th) return true;
+  // 2.9.x：null = 判空（没有把握数字），不能 Number(null)=0 当低置信度拉进重读队列。
+  const cf = Number(r.confidence);
+  if (r.confidence !== null && r.confidence !== undefined && Number.isFinite(cf) && cf < th) return true;
   if (r.note && /模糊|涂改|不清|无法辨认|潦草|□/.test(String(r.note))) return true;
   if (String(r.answer || '').indexOf('□') >= 0) return true;
   return false;
@@ -1218,13 +1225,18 @@ function mergeRegionResults(regionResults, regions, questions) {
     }
     const bucket = byQid.get(qid);
     if (bucket.sourceQids.indexOf(rawQid) < 0) bucket.sourceQids.push(rawQid);
+    // 2.9.x 修：一块空白（未送模型 / 空答案且未失败）不产生「0 把握」——
+    // 整题有没有作答要等合并完所有块再判；空白块不参与 confidence 的 min。
+    const partBlank = !r.failed && (r.blankSkipped === true || !String(r.answer || '').trim());
     bucket.parts.push({
       part: part,
       answer: String(r.answer || ''),
       confidence: r.confidence,
-      page: page
+      page: page,
+      blank: partBlank
     });
-    bucket.confidence = Math.min(bucket.confidence, r.confidence);
+    if (partBlank) bucket.blankParts = (bucket.blankParts || 0) + 1;
+    else bucket.confidence = Math.min(bucket.confidence, r.confidence);
     if (r.failed) bucket.failed = true;
     if (r.note) bucket.note = bucket.note ? (bucket.note + '；' + r.note).slice(0, 300) : String(r.note).slice(0, 300);
   });
@@ -1250,6 +1262,7 @@ function mergeRegionResults(regionResults, regions, questions) {
     b.parts.sort((x, y) => (x.part || 1) - (y.part || 1));
     const answer = b.parts.map((p) => p.answer).filter((s) => String(s).trim()).join('\n');
     const pages = Array.from(new Set(b.parts.map((p) => p.page).filter((p) => Number(p) > 0))).sort((a, b2) => a - b2);
+    const hasContent = b.parts.some((p) => !p.blank);
     return {
       qid,
       rawQid: b.sourceQids[0] || qid,
@@ -1257,7 +1270,8 @@ function mergeRegionResults(regionResults, regions, questions) {
       qidMode: b.qidMode,
       qidNote: QID_MODE_TEXT[b.qidMode] || '',
       answer,
-      confidence: b.confidence,
+      // 判空没有「把握」数字：null（界面显示 —），不是 0；也不会被当作低置信度。
+      confidence: hasContent ? b.confidence : null,
       note: b.note,
       uncertain: !!b.failed,
       failed: !!b.failed,

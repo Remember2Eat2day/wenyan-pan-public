@@ -357,13 +357,13 @@ t('模型整批失败时，该区域进入"未归属"清单，不会静默丢失
   assert.ok(out.unassigned.some((u) => u.qid === '17' && /没有返回内容/.test(u.note)));
 });
 
-t('模型返回了但内容为空时保留空答案与低把握', () => {
+t('模型返回了但内容为空：保留空答案与原提示，confidence=null（不再当 0 低把握）', () => {
   const regions = [{ qid: '16', part: 1, partCount: 1, page: 1 }];
   const results = [{ regionIndex: 1, qid: '16', part: 1, partCount: 1, page: 1, answer: '', confidence: 0, note: '模型未返回该区域的内容' }];
   const out = mergeRegionResults(results, regions, QUESTIONS);
   const i16 = out.items.find((i) => i.qid === '16');
   assert.strictEqual(i16.answer, '');
-  assert.strictEqual(i16.confidence, 0);
+  assert.strictEqual(i16.confidence, null);
   assert.ok(/未返回/.test(i16.note));
 });
 

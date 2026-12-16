@@ -95,3 +95,42 @@ test('rereadLowConfidenceRegions：每卷最多 8 块；demo 通道不重读', a
   await P.rereadLowConfidenceRegions({ regResults, regions, channel: { channel: 'demo' }, chat: async () => { d++; return {}; } });
   assert.equal(d, 0, 'demo 通道不重读');
 });
+
+test('多块同题：空白块不传染置信度（17（1）一块空、一块有字 → 取有字块）', () => {
+  const regions = [
+    { qid: '17（1）', part: 1, partCount: 2, page: 1 },
+    { qid: '17（1）', part: 2, partCount: 2, page: 1 }
+  ];
+  const regResults = [
+    { regionIndex: 1, qid: '17（1）', part: 1, partCount: 2, page: 1, answer: '有字作答', confidence: 0.82, note: '' },
+    { regionIndex: 2, qid: '17（1）', part: 2, partCount: 2, page: 1, answer: '', confidence: 0, note: '疑似空白，未发送模型', blankSkipped: true }
+  ];
+  const out = P.mergeRegionResults(regResults, regions, [{ id: '17（1）' }]);
+  const it = out.items.find((x) => x.qid === '17（1）');
+  assert.ok(it);
+  assert.equal(it.answer, '有字作答');
+  assert.equal(it.confidence, 0.82, '空白块的 0 不参与整题 min');
+  assert.ok(it.note.includes('疑似空白，未发送模型'), '原提示保留');
+  assert.equal(P.needsReread(it), false, '有字块把握 0.82 → 不进低置信度重读');
+});
+
+test('多块同题：两块都空白 → confidence 为 null（不是 0），提示保留，不进低置信度重读', () => {
+  const regions = [
+    { qid: '17（1）', part: 1, partCount: 2, page: 1 },
+    { qid: '17（1）', part: 2, partCount: 2, page: 1 }
+  ];
+  const regResults = [1, 2].map((i) => ({
+    regionIndex: i, qid: '17（1）', part: i, partCount: 2, page: 1,
+    answer: '', confidence: 0, note: '疑似空白，未发送模型', blankSkipped: true
+  }));
+  const out = P.mergeRegionResults(regResults, regions, [{ id: '17（1）' }]);
+  const it = out.items.find((x) => x.qid === '17（1）');
+  assert.ok(it);
+  assert.equal(it.confidence, null, '判空 = 没有把握数字，不是 0 分低置信度');
+  assert.ok(it.note.includes('疑似空白，未发送模型'), '原提示保留');
+  assert.equal(P.needsReread(it), false);
+  assert.equal(P.needsReread({ answer: 'x', confidence: null, note: '' }), false, 'null 不能被 Number(null)=0 当低置信度');
+  assert.equal(P.needsReread({ answer: 'x', confidence: 0.5, note: '' }), true, '真正的低置信度仍然会重读');
+  const norm = P.normalizeItems([it], [{ id: '17（1）' }]);
+  assert.equal(norm.items[0].confidence, null, 'normalizeItems 不能把 null 压回 0');
+});
