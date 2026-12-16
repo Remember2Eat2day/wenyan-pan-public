@@ -16006,21 +16006,14 @@ async function exportScoreDetail() {
 
   /* 2.8.x 打印友好布局（用户要求）：
      · A4 横向 + 按宽度缩放到一页宽（页面视图不超页边）
-     · 每两列之间插一条窄空列（无边框，裁剪余量）
      · 每个学生一个「表头行 + 数据行 + 间距行」小块：裁剪后每份都带完整表头
+     · 只留块间行距（10 高的空行），列之间不加空白列（用户拍板）
      · 按估算的缩放后高度在学生块之间手动分页，避免表头与数据被页界线劈开 */
-  const CUT_W = 1.5;
   const GAP_H = 10;
-  const mkGaps = (cells) => {
-    const out = [];
-    cells.forEach((c, i) => { if (i) out.push({ v: '', s: 0 }); out.push(c); });
-    return out;
-  };
   const contentCols = [{ width: 10 }, { width: 6.5 }, { width: 9 }, { width: 9 }, { width: 7 }];
   qCols.forEach(() => contentCols.push({ width: 7.5 }));
   if (hasDetail) contentCols.push({ width: DETAIL_W });
-  const columns = [];
-  contentCols.forEach((c, i) => { if (i) columns.push({ width: CUT_W }); columns.push(c); });
+  const columns = contentCols;
 
   const buildRows = (list) => {
     const rows = [];
@@ -16048,9 +16041,9 @@ async function exportScoreDetail() {
       if (hasDetail) row.push({ v: details, s: 4 });
       const lines = Math.max(linesFor(details, DETAIL_W), 1);
       const dataH = Math.min(170, Math.max(20, lines * 14 + 6));
-      rows.push(mkGaps(head.map((h) => ({ v: h, s: 3 }))));
+      rows.push(head.map((h) => ({ v: h, s: 3 })));
       heights.push(30);
-      rows.push(mkGaps(row));
+      rows.push(row);
       heights.push(dataH);
       rows.push(columns.map(() => ({ v: '', s: 0 })));
       heights.push(GAP_H);

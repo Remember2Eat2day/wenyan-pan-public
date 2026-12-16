@@ -512,8 +512,10 @@ t('评分明细导出：无教师建议列 + 得分点明细按大题号分行',
   assert.ok(js.indexOf('headerRows: 1, headerStyle: 3') >= 0, '评分明细应为单行表头+独立表头样式（2.8.x 改版）');
   assert.ok(js.indexOf("orientation: 'landscape'") >= 0 && js.indexOf('fitToWidth: 1') >= 0,
     '评分明细须横向 A4 并按宽度缩放到一页宽（页面视图不超页边）');
-  assert.ok(js.indexOf('const CUT_W = 1.5') >= 0 && js.indexOf('mkGaps') >= 0, '每两列之间须有窄空列（裁剪余量）');
-  assert.ok(js.indexOf('rows.push(mkGaps(head.map((h) => ({ v: h, s: 3 }))))') >= 0, '每个学生块须重复表头行');
+  assert.ok(js.indexOf('const CUT_W') < 0 && js.indexOf('mkGaps') < 0, '列间不留空白列（用户拍板：只留行距）');
+  assert.ok(js.indexOf('rows.push(head.map((h) => ({ v: h, s: 3 })));') >= 0, '每个学生块须重复表头行');
+  assert.ok(js.indexOf('const GAP_H = 10;') >= 0 && js.indexOf("rows.push(columns.map(() => ({ v: '', s: 0 })));") >= 0,
+    '学生块之间须留间距行（行距）');
   assert.ok(js.indexOf('rowBreaks: rowBreaksOf(d)') >= 0, '学生块之间须按高度分页，避免块被页界线劈开');
   assert.ok(js.indexOf("'客观题', '主观题', '总分'") >= 0 && js.indexOf("'得分点明细'") >= 0,
     '2.8.x 结构：客观/主观小计列可核对总分，得分点明细合并单列按题分行');

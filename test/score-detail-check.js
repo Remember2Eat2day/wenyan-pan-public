@@ -176,17 +176,15 @@ class Cdp {
   const parsed = JSON.parse(execFileSync('python', ['-c', pyCode, tmp], { encoding: 'utf8' }));
   console.log('评分明细表头/数据:', JSON.stringify(parsed));
   check('评分明细保留三种排序', parsed.sheet.join('|')==='按文件顺序|按成绩排序|按班级排序',parsed.sheet);
-  // 2.8.x 打印友好改版：列间窄空列 + 每生重复表头 + 间距行 + 横向 A4 缩一页宽
-  const compact = (arr) => arr.filter((_, i) => i % 2 === 0);
+  // 2.8.x 打印友好改版：每生重复表头 + 块间间距行 + 横向 A4 缩一页宽（列间不留空白列）
   const r1h = parsed.rows[0];
-  const r1hc = compact(r1h);
   check('单行表头：姓名/班级/客观/主观/总分 + 文本题号（带满分）+ 得分点明细（无教师建议列）',
-    r1hc.slice(0, 5).join('|') === '姓名|班级|客观题|主观题|总分' &&
-    String(r1hc[5]).indexOf('16（1）') === 0 && String(r1hc[5]).indexOf('分') > 0 &&
-    r1hc[r1hc.length - 1] === '得分点明细' &&
-    r1hc.every((x) => String(x).indexOf('教师建议') < 0), { r1hc });
-  check('每两列间有窄空列（奇数索引全空，列数 2N-1）',
-    r1h.length === r1hc.length * 2 - 1 && r1h.every((x, i) => i % 2 === 0 || x === null || x === ''), { cols: r1h.length });
+    r1h.slice(0, 5).join('|') === '姓名|班级|客观题|主观题|总分' &&
+    String(r1h[5]).indexOf('16（1）') === 0 && String(r1h[5]).indexOf('分') > 0 &&
+    r1h[r1h.length - 1] === '得分点明细' &&
+    r1h.every((x) => String(x).indexOf('教师建议') < 0), { r1h });
+  check('列间不留空白列（只留行距；9 列全是内容）',
+    r1h.length === 9 && r1h.every((x) => x !== null && x !== ''), { cols: r1h.length });
   check('每名学生一个块：表头行重复出现，块间有间距空行',
     parsed.rows.length === 6 &&
     JSON.stringify(parsed.rows[3]) === JSON.stringify(parsed.rows[0]) &&
@@ -198,10 +196,9 @@ class Cdp {
   check('表头加粗且换行', parsed.hdrBold === true && parsed.hdrWrap === true, parsed);
   check('数据行有按内容估算的行高，间距行固定窄高', typeof parsed.h2 === 'number' && parsed.h2 >= 20 && parsed.h3 === 10, { h2: parsed.h2, h3: parsed.h3 });
   const rowA = parsed.rows[1];
-  const rowAc = compact(rowA);
   check('客观/主观小计可核对：总分=客观+主观',
-    /^\d+(\.\d+)?\/\d+$/.test(String(rowAc[2])) && /^\d+(\.\d+)?\/\d+$/.test(String(rowAc[3])) &&
-    Number.isFinite(rowAc[4]), rowAc.slice(0, 6));
+    /^\d+(\.\d+)?\/\d+$/.test(String(rowA[2])) && /^\d+(\.\d+)?\/\d+$/.test(String(rowA[3])) &&
+    Number.isFinite(rowA[4]), rowA.slice(0, 6));
   const detA = String(rowA[rowA.length - 1]);
   const detLines = detA.split('\n').filter(Boolean);
   check('得分点明细按大题号分行：16、17 各一行，同大题下小题并入一行',
