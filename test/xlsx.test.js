@@ -207,5 +207,22 @@ t('样式表含表头加粗底色、长文本换行、左对齐样式', () => {
   assert.ok(text.indexOf('FFE8EFEA') >= 0, '表头底色');
 });
 
+t('页面设置：横向 + 缩放一页宽 + 页边距 + 手动分页符（顺序合法）', () => {
+  const bytes = X.build({ sheets: [{
+    name: 'T', grid: true, rows: [['a'], ['b']],
+    page: { orientation: 'landscape', paperSize: 9, fitToWidth: 1, fitToHeight: 0, center: true,
+      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } },
+    rowBreaks: [3, 6]
+  }] });
+  const text = Buffer.from(bytes).toString('utf8');
+  assert.ok(text.indexOf('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>') >= 0, 'fitToPage 写在 sheetPr');
+  assert.ok(text.indexOf('orientation="landscape"') >= 0);
+  assert.ok(text.indexOf('fitToWidth="1" fitToHeight="0"') >= 0);
+  assert.ok(text.indexOf('<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>') >= 0);
+  assert.ok(text.indexOf('<rowBreaks count="2" manualBreakCount="2"><brk id="3" max="16383" man="1"/><brk id="6" max="16383" man="1"/></rowBreaks>') >= 0);
+  assert.ok(text.indexOf('</sheetData>') < text.indexOf('<pageMargins'));
+  assert.ok(text.indexOf('<pageSetup') < text.indexOf('<rowBreaks'), 'CT_Worksheet 顺序：pageSetup 在 rowBreaks 前');
+});
+
 console.log(`\n结果：${passed} 通过 / ${failed} 失败\n`);
 process.exit(failed ? 1 : 0);

@@ -237,6 +237,12 @@
     var out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'];
 
+    // 2.8.x 页面设置：横向打印 + 按宽度缩放到一页宽（fitToPage 需写在 sheetPr 里）
+    var page = sheet.page && typeof sheet.page === 'object' ? sheet.page : null;
+    if (page && page.fitToWidth) {
+      out.push('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
+    }
+
     // 冻结：非 grid 默认冻表头；grid 模式仅在显式给 freezeX/freezeY 时冻结（登记表默认不动）。
     // 2.8.x 评分明细需要「表头+姓名列」双向冻结。
     var fx = Math.max(0, Math.round(sheet.freezeX || 0));
@@ -293,6 +299,25 @@
       out.push('<mergeCells count="' + sheet.merges.length + '">' +
         sheet.merges.map(function (m) { return '<mergeCell ref="' + escapeXml(String(m)) + '"/>'; }).join('') +
         '</mergeCells>');
+    }
+    // 页面设置（CT_Worksheet 顺序：… autoFilter → mergeCells → printOptions → pageMargins → pageSetup → rowBreaks）
+    if (page) {
+      var mg = page.margins || {};
+      var num = function (v, d) { return v === undefined || v === null ? d : v; };
+      if (page.center) out.push('<printOptions horizontalCentered="1"/>');
+      out.push('<pageMargins left="' + num(mg.left, 0.7) + '" right="' + num(mg.right, 0.7) +
+        '" top="' + num(mg.top, 0.75) + '" bottom="' + num(mg.bottom, 0.75) +
+        '" header="' + num(mg.header, 0.3) + '" footer="' + num(mg.footer, 0.3) + '"/>');
+      out.push('<pageSetup paperSize="' + num(page.paperSize, 9) + '" orientation="' +
+        (page.orientation === 'landscape' ? 'landscape' : 'portrait') + '"' +
+        (page.fitToWidth ? ' fitToWidth="' + num(page.fitToWidth, 1) + '" fitToHeight="' + num(page.fitToHeight, 0) + '"' : '') +
+        '/>');
+    }
+    // 手动分页符（写在 rowBreaks 里：id 是「在这行之后分页」的行号，1 起）
+    if (Array.isArray(sheet.rowBreaks) && sheet.rowBreaks.length) {
+      out.push('<rowBreaks count="' + sheet.rowBreaks.length + '" manualBreakCount="' + sheet.rowBreaks.length + '">' +
+        sheet.rowBreaks.map(function (id) { return '<brk id="' + id + '" max="16383" man="1"/>'; }).join('') +
+        '</rowBreaks>');
     }
     out.push('</worksheet>');
     return out.join('');

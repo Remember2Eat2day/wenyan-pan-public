@@ -16004,9 +16004,28 @@ async function exportScoreDetail() {
   qCols.forEach((q) => head.push(String(q.id) + '\n' + pointsOf(q.key) + '分'));
   if (hasDetail) head.push('得分点明细');
 
+  /* 2.8.x 打印友好布局（用户要求）：
+     · A4 横向 + 按宽度缩放到一页宽（页面视图不超页边）
+     · 每两列之间插一条窄空列（无边框，裁剪余量）
+     · 每个学生一个「表头行 + 数据行 + 间距行」小块：裁剪后每份都带完整表头
+     · 按估算的缩放后高度在学生块之间手动分页，避免表头与数据被页界线劈开 */
+  const CUT_W = 1.5;
+  const GAP_H = 10;
+  const mkGaps = (cells) => {
+    const out = [];
+    cells.forEach((c, i) => { if (i) out.push({ v: '', s: 0 }); out.push(c); });
+    return out;
+  };
+  const contentCols = [{ width: 10 }, { width: 6.5 }, { width: 9 }, { width: 9 }, { width: 7 }];
+  qCols.forEach(() => contentCols.push({ width: 7.5 }));
+  if (hasDetail) contentCols.push({ width: DETAIL_W });
+  const columns = [];
+  contentCols.forEach((c, i) => { if (i) columns.push({ width: CUT_W }); columns.push(c); });
+
   const buildRows = (list) => {
-    const rows = [head.slice()];
-    const heights = [30];
+    const rows = [];
+    const heights = [];
+    const blocks = [];
     list.forEach((p) => {
       const byNum = new Map();
       p.results.forEach((r) => {
@@ -16027,11 +16046,17 @@ async function exportScoreDetail() {
         row.push({ v: !r || incomplete || window.WYReports?.issue(r) ? '' : Number(r.score) || 0, s: 2 });
       });
       if (hasDetail) row.push({ v: details, s: 4 });
-      rows.push(row);
       const lines = Math.max(linesFor(details, DETAIL_W), 1);
-      heights.push(Math.min(170, Math.max(20, lines * 14 + 6)));
+      const dataH = Math.min(170, Math.max(20, lines * 14 + 6));
+      rows.push(mkGaps(head.map((h) => ({ v: h, s: 3 }))));
+      heights.push(30);
+      rows.push(mkGaps(row));
+      heights.push(dataH);
+      rows.push(columns.map(() => ({ v: '', s: 0 })));
+      heights.push(GAP_H);
+      blocks.push(dataH);
     });
-    return { rows, heights };
+    return { rows, heights, blocks };
   };
 
   // 页签 1：按文件顺序（原有行为）；页签 2：按总分降序；
@@ -16041,14 +16066,29 @@ async function exportScoreDetail() {
   const scoreData = buildRows(byScore);
   const classData = buildRows(sortPeopleByClass(people));
 
-  const columns = [{ width: 10 }, { width: 6.5 }, { width: 9 }, { width: 9 }, { width: 7 }];
-  qCols.forEach(() => columns.push({ width: 7.5 }));
-  if (hasDetail) columns.push({ width: DETAIL_W });
-
+  // A4 横向：29.7×21cm；页边距左右 0.4in、上下 0.5in。按宽度缩放一页宽，宽度绝不溢出。
+  const PAGE = {
+    orientation: 'landscape', paperSize: 9, fitToWidth: 1, fitToHeight: 0, center: true,
+    margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
+  };
+  const printableWpx = (11.69 - 0.8) * 96;   // A4 横向可印宽度（像素）
+  const printableHpx = (8.27 - 1.0) * 96;    // 可印高度
+  const totalWpx = columns.reduce((s, c) => s + c.width * 7 + 5, 0);
+  const scale = Math.min(1, printableWpx / totalWpx);
+  const rowBreaksOf = (d) => {
+    const out2 = [];
+    let used = 0;
+    d.blocks.forEach((dh, bi) => {
+      const blockPx = (30 + dh + GAP_H) * 4 / 3 * scale;
+      if (bi > 0 && used + blockPx > printableHpx) { out2.push(bi * 3); used = 0; }
+      used += blockPx;
+    });
+    return out2;
+  };
   const mkSheet = (name, d) => ({
     name, columns, rows: d.rows, headerRows: 1, headerStyle: 3, grid: true,
     rowHeights: d.heights, freezeX: 1, freezeY: 1,
-    filter: 'A1:' + X.colLetter(columns.length) + d.rows.length
+    page: PAGE, rowBreaks: rowBreaksOf(d)
   });
   const bytes = X.build({ sheets: [mkSheet('按文件顺序', fileData), mkSheet('按成绩排序', scoreData), mkSheet('按班级排序', classData)] });
   download('评分明细_' + new Date().toISOString().slice(0, 10) + '.xlsx', bytes,

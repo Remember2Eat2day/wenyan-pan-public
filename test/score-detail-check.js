@@ -166,27 +166,42 @@ class Cdp {
     'a3=ws["G3"].alignment if ws.max_column>=7 else None',
     'print(json.dumps({"sheet":wb.sheetnames,"rows":[list(r) for r in ws.iter_rows(values_only=True)],',
     ' "freeze":ws.freeze_panes,"filter":ws.auto_filter.ref,',
+    ' "h2":ws.row_dimensions[2].height if 2 in ws.row_dimensions else None,',
     ' "h3":ws.row_dimensions[3].height if 3 in ws.row_dimensions else None,',
+    ' "orient":ws.page_setup.orientation,"fitW":str(ws.page_setup.fitToWidth),"fitH":str(ws.page_setup.fitToHeight),',
+    ' "fitToPage":bool(ws.sheet_properties.pageSetUpPr.fitToPage) if ws.sheet_properties.pageSetUpPr else None,',
     ' "hdrBold":ws["A1"].font.bold,"hdrWrap":ws["A1"].alignment.wrap_text},ensure_ascii=False))'
   ].join('\n');
   const { execFileSync } = require('child_process');
   const parsed = JSON.parse(execFileSync('python', ['-c', pyCode, tmp], { encoding: 'utf8' }));
   console.log('评分明细表头/数据:', JSON.stringify(parsed));
   check('评分明细保留三种排序', parsed.sheet.join('|')==='按文件顺序|按成绩排序|按班级排序',parsed.sheet);
-  // 2.8.x 改版断言：单行表头 + 小计列 + 明细合并列 + 样式四件套
+  // 2.8.x 打印友好改版：列间窄空列 + 每生重复表头 + 间距行 + 横向 A4 缩一页宽
+  const compact = (arr) => arr.filter((_, i) => i % 2 === 0);
   const r1h = parsed.rows[0];
+  const r1hc = compact(r1h);
   check('单行表头：姓名/班级/客观/主观/总分 + 文本题号（带满分）+ 得分点明细（无教师建议列）',
-    r1h.slice(0, 5).join('|') === '姓名|班级|客观题|主观题|总分' &&
-    String(r1h[5]).indexOf('16（1）') === 0 && String(r1h[5]).indexOf('分') > 0 &&
-    r1h[r1h.length - 1] === '得分点明细' &&
-    r1h.every((x) => String(x).indexOf('教师建议') < 0), { r1h });
-  check('冻结表头+姓名列且开自动筛选', parsed.freeze === 'B2' && /^A1:[A-Z]+\d+$/.test(parsed.filter || ''), parsed);
+    r1hc.slice(0, 5).join('|') === '姓名|班级|客观题|主观题|总分' &&
+    String(r1hc[5]).indexOf('16（1）') === 0 && String(r1hc[5]).indexOf('分') > 0 &&
+    r1hc[r1hc.length - 1] === '得分点明细' &&
+    r1hc.every((x) => String(x).indexOf('教师建议') < 0), { r1hc });
+  check('每两列间有窄空列（奇数索引全空，列数 2N-1）',
+    r1h.length === r1hc.length * 2 - 1 && r1h.every((x, i) => i % 2 === 0 || x === null || x === ''), { cols: r1h.length });
+  check('每名学生一个块：表头行重复出现，块间有间距空行',
+    parsed.rows.length === 6 &&
+    JSON.stringify(parsed.rows[3]) === JSON.stringify(parsed.rows[0]) &&
+    parsed.rows[2].every((x) => x === null || x === '') &&
+    parsed.rows[5].every((x) => x === null || x === ''), { rows: parsed.rows.length });
+  check('横向 A4 + 按宽度缩放到一页宽（页面视图不溢出）',
+    parsed.orient === 'landscape' && parsed.fitW === '1' && parsed.fitH === '0' && parsed.fitToPage === true, parsed);
+  check('冻结表头+姓名列', parsed.freeze === 'B2', parsed);
   check('表头加粗且换行', parsed.hdrBold === true && parsed.hdrWrap === true, parsed);
-  check('数据行有按内容估算的行高', typeof parsed.h3 === 'number' && parsed.h3 >= 20, { h3: parsed.h3 });
+  check('数据行有按内容估算的行高，间距行固定窄高', typeof parsed.h2 === 'number' && parsed.h2 >= 20 && parsed.h3 === 10, { h2: parsed.h2, h3: parsed.h3 });
   const rowA = parsed.rows[1];
+  const rowAc = compact(rowA);
   check('客观/主观小计可核对：总分=客观+主观',
-    /^\d+(\.\d+)?\/\d+$/.test(String(rowA[2])) && /^\d+(\.\d+)?\/\d+$/.test(String(rowA[3])) &&
-    Number.isFinite(rowA[4]), rowA.slice(0, 6));
+    /^\d+(\.\d+)?\/\d+$/.test(String(rowAc[2])) && /^\d+(\.\d+)?\/\d+$/.test(String(rowAc[3])) &&
+    Number.isFinite(rowAc[4]), rowAc.slice(0, 6));
   const detA = String(rowA[rowA.length - 1]);
   const detLines = detA.split('\n').filter(Boolean);
   check('得分点明细按大题号分行：16、17 各一行，同大题下小题并入一行',
