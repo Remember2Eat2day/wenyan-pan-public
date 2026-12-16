@@ -673,7 +673,7 @@
               </div>
             </div>
             <div class="ocr-box" id="ocrBox" hidden>
-              <div class="ocr-head"><span>逐题明细</span><span class="muted" id="ocrStat"></span></div>
+              <div class="ocr-head">识别结果（逐题）</div>
               <div class="ocr-list" id="ocrList"></div>
               <pre class="raw-box" id="rawBox" hidden></pre>
             </div>
@@ -713,6 +713,13 @@
           <div class="scores-main">
             <div class="score-cards" id="scoreCards"></div>
             <div class="review-panel" id="reviewPanel" hidden></div>
+            <div class="score-choice-panel" id="scoreChoicePanel" hidden>
+              <div class="score-choice-head">
+                <span class="score-choice-title">选择题</span>
+                <span class="muted" id="scoreChoiceStat"></span>
+              </div>
+              <div class="omr-preview score-choice-grid" id="scoreChoiceGrid"></div>
+            </div>
             <div class="table-wrap">
               <table class="score-table">
                 <thead>

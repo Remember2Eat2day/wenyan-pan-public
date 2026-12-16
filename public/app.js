@@ -12346,24 +12346,13 @@ function renderOcr() {
   const box = $('#ocrBox');
   const list = $('#ocrList');
   const raw = $('#rawBox');
-  const stat = $('#ocrStat');
   const f = activeFile();
-  const group = f ? buildAllGroups().find((g) => g.files.some((x) => x.id === f.id)) : null;
-  const omrRes = group ? groupOmrResult(group) : null;
-  // 2.9.x：选择题来自「选择题批改」的机读结果，照搬它的 omr-cell 格子（一行 5 个）
-  const omrRows = omrRes && Array.isArray(omrRes.results) && omrRes.results.length
-    ? mergedResults(omrRes, group).map((r) => Object.assign({}, r, {
-        answer: String(r.studentAnswer || ''),
-        standard: String(r.standard || ''),
-        attention: !!r.needsAttention
-      }))
-    : [];
-  if (!f || (!f.result && !omrRows.length)) { box.hidden = true; if (stat) stat.textContent = ''; return; }
+  if (!f || !f.result) { box.hidden = true; return; }
   box.hidden = false;
   list.innerHTML = '';
 
   // 题区识别概览。旧档案仍可查阅原有结果。
-  const res0 = f.result || null;
+  const res0 = f.result;
 
   // 整卷失败时，把模型返回的诊断线索直接显示出来（finish_reason / 拒绝原因 / 返回体摘要）
   if (res0 && res0.status === 'error' && res0.error) {
@@ -12423,40 +12412,10 @@ function renderOcr() {
 
   }
 
-  const res = res0 && Array.isArray(res0.results) ? res0.results : [];
-
-  if (omrRows.length) {
-    const wrap = el('div', 'ocr-omr-block');
-    const head = el('div', 'ocr-sec');
-    const got = omrRows.reduce((s, r) => s + (Number(r.score) || 0), 0);
-    const full = omrRows.reduce((s, r) => s + (Number(r.points) || 0), 0);
-    const correct = omrRows.filter((r) => r.status === 'correct').length;
-    head.appendChild(el('span', null, '选择题 ' + omrRows.length + ' 题'));
-    head.appendChild(el('span', 'muted', (Math.round(got * 100) / 100) + ' / ' + full + ' 分 · 对 ' + correct));
-    wrap.appendChild(head);
-    const grid = el('div', 'omr-preview ocr-omr-grid');
-    omrRows.forEach((r) => {
-      const cell = el('div', 'omr-cell ' + omrCellState(r));
-      cell.title = '第 ' + r.qid + ' 题：识别 ' + (r.answer || '未认到') + ' · 标准 ' + (r.standard || '未填')
-        + ' · ' + (Number(r.score) || 0) + '/' + (Number(r.points) || 0) + ' 分' + (r.reason ? '\n' + r.reason : '');
-      cell.setAttribute('aria-label', cell.title);
-      cell.appendChild(el('span', 'omr-cell-no', String(r.qid) + (r.edited ? ' · 已校正' : '')));
-      cell.appendChild(el('span', 'omr-cell-an', r.answer || '—'));
-      grid.appendChild(cell);
-    });
-    wrap.appendChild(grid);
-    list.appendChild(wrap);
-  }
-  if (res.length && omrRows.length) {
-    const subHead = el('div', 'ocr-sec');
-    subHead.appendChild(el('span', null, '大题 ' + res.length + ' 题'));
-    list.appendChild(subHead);
-  }
-  if (!res.length && !omrRows.length) {
+  const res = f.result.results || [];
+  if (!res.length) {
     list.appendChild(el('div', 'muted', '该答题卡没有识别到题目结果'));
   }
-  if (stat) stat.textContent = (omrRows.length || res.length)
-    ? ('选择题 ' + omrRows.length + ' · 大题 ' + res.length) : '';
   res.forEach((r) => {
     const item = el('div', 'ocr-item');
     const top = el('div', 'ocr-top');
@@ -12489,7 +12448,7 @@ function renderOcr() {
   });
 
   // 未归属内容：模型读到了但没能对上任何题号的作答，绝不静默丢弃
-  const un = Array.isArray(res0?.unassigned) ? res0.unassigned : [];
+  const un = Array.isArray(f.result.unassigned) ? f.result.unassigned : [];
   if (un.length) {
     const box2 = el('div', 'ocr-unassigned');
     box2.appendChild(el('div', 'ocr-unassigned-head', `⚠ 有 ${un.length} 段作答没能归到任何题目，请人工核对（内容已保留）`));
@@ -12502,7 +12461,7 @@ function renderOcr() {
     list.appendChild(box2);
   }
   raw.hidden = !state.showRaw;
-  raw.textContent = (res0 && res0.raw) || '（无原始返回）';
+  raw.textContent = f.result.raw || '（无原始返回）';
   // 识别结果区显隐会影响预览区可用尺寸，重新自适应
   renderPreview();
 }
@@ -12766,6 +12725,32 @@ function renderScoreStudentList(readyList) {
   });
 }
 
+/** 2.9.x 评分结果里的选择题：照搬「选择题批改」的 omr-cell 格子（一行 5 个），替代原来一题一行的表格行。 */
+function renderScoreChoiceGrid(rows) {
+  const panel = $('#scoreChoicePanel');
+  const grid = $('#scoreChoiceGrid');
+  const stat = $('#scoreChoiceStat');
+  if (!panel || !grid) return;
+  grid.innerHTML = '';
+  if (!rows || !rows.length) { panel.hidden = true; return; }
+  const got = rows.reduce((s, r) => s + (Number(r.score) || 0), 0);
+  const full = rows.reduce((s, r) => s + (Number(r.points) || 0), 0);
+  const correct = rows.filter((r) => r.status === 'correct').length;
+  if (stat) stat.textContent = rows.length + ' 题 · ' + (Math.round(got * 100) / 100) + ' / ' + full + ' 分 · 对 ' + correct;
+  rows.forEach((r) => {
+    const ans = String(r.studentAnswer || '').trim();
+    const state = !ans ? 'miss' : r.needsAttention ? 'warn' : (r.status === 'correct' ? 'ok' : 'err');
+    const cell = el('div', 'omr-cell ' + state);
+    cell.title = '第 ' + r.qid + ' 题：识别 ' + (ans || '未认到') + ' · 标准 ' + (String(r.standard || '').trim() || '未填')
+      + ' · ' + (Number(r.score) || 0) + '/' + (Number(r.points) || 0) + ' 分' + (r.reason ? '\n' + r.reason : '');
+    cell.setAttribute('aria-label', cell.title);
+    cell.appendChild(el('span', 'omr-cell-no', String(r.qid) + (r.edited ? ' · 已校正' : '')));
+    cell.appendChild(el('span', 'omr-cell-an', ans || '—'));
+    grid.appendChild(cell);
+  });
+  panel.hidden = false;
+}
+
 function renderScores() {
   const sel = $('#scoreSheetSelect');
   const ready = doneGroups();
@@ -12792,6 +12777,10 @@ function renderScores() {
   const body = $('#scoreBody');
   const reviewPanel = $('#reviewPanel');
   cards.innerHTML = ''; body.innerHTML = ''; reviewPanel.hidden = true; reviewPanel.innerHTML = '';
+  const scoreChoicePanel = $('#scoreChoicePanel');
+  const scoreChoiceGrid = $('#scoreChoiceGrid');
+  if (scoreChoicePanel) scoreChoicePanel.hidden = true;
+  if (scoreChoiceGrid) scoreChoiceGrid.innerHTML = '';
 
   if (!group) {
     cards.appendChild(el('div', 'empty', !ready.length
@@ -12831,7 +12820,9 @@ function renderScores() {
       '选择题（客观题）中没有得分的题数：' + objWrong + ' 题');
   }
 
-  results.forEach((r) => {
+  // 2.9.x：选择题不再一题一行占表格 —— 照搬「选择题批改」的 omr-cell 格子（一行 5 个）；大题表保留。
+  renderScoreChoiceGrid(results.filter((r) => r._category === 'objective'));
+  results.filter((r) => r._category !== 'objective').forEach((r) => {
     const tr = el('tr');
     const qidTd = el('td', 'qid-cell');
     qidTd.appendChild(el('span', null, r.qid));

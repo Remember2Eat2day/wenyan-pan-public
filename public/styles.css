@@ -4312,11 +4312,11 @@ body:not(.dark) .confirm-card {
 .ocr-col .ocr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ocr-col .ocr-head .muted { font-weight: var(--fw-regular); }
 .preview-who { font-size: var(--fs-caption); font-weight: var(--fw-medium); color: var(--primary); margin-left: 6px; }
-.ocr-sec { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin: 2px 0 5px; font-size: var(--fs-caption); font-weight: var(--fw-semibold); color: var(--text-2); }
-.ocr-sec .muted { font-weight: var(--fw-regular); }
-.ocr-omr-block { margin-bottom: 10px; }
-.ocr-omr-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; max-height: 224px; }
-.ocr-omr-grid .omr-cell { min-height: 44px; padding: 3px 2px; }
+/* 评分结果里的选择题：照搬选择题批改区的 omr-cell 格子，一行 5 个（替代一题一行的表格行） */
+.score-choice-panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 9px 11px; margin-bottom: 12px; flex: 0 0 auto; }
+.score-choice-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.score-choice-title { font-size: var(--fs-control); font-weight: var(--fw-semibold); }
+.score-choice-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; max-height: 224px; }
 .sheet-name-row, .score-student-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sheet-name-row .sheet-name, .score-student-name-row .score-student-name { min-width: 0; }
 .cur-chip { flex: 0 0 auto; display: inline-block; background: var(--primary); color: var(--on-accent, #fff); border-radius: var(--radius-pill); padding: 0 6px; font-size: var(--fs-caption); font-weight: var(--fw-semibold); line-height: 1.5; white-space: nowrap; }
