@@ -15780,7 +15780,6 @@ function buildAnalysisCardHtml(m, advice) {
     + 'table{width:100%;border-collapse:collapse;margin-top:2px;table-layout:fixed}th,td{border:1px solid #000;padding:6px 6px;font-size:11px;text-align:left;vertical-align:top;word-break:break-word}'
     + 'th{background:#eee}td.fill{height:34px}'
     + '.advice{line-height:1.7;color:#222}'
-    + '.lines div{border-bottom:1px solid #000;height:22px}'
     + '.foot{margin-top:12px;text-align:right;color:#777;font-size:10px}'
     + '</style></head><body>'
     + '<div class="head"><div><h1>' + escHtml(m.exam) + ' 考试分析卡</h1><div class="who">' + escHtml(m.name) + '　' + escHtml(m.cls) + (m.sid ? '　学号 ' + escHtml(m.sid) : '') + '</div></div>'
@@ -15788,8 +15787,7 @@ function buildAnalysisCardHtml(m, advice) {
     + '<h2>逐题得分</h2><div style="font-size:10px;color:#666">客观题 · 错题题号</div><div>' + objWrongHtml + '</div>'
     + '<div style="font-size:10px;color:#666;margin-top:6px">主观题 · 得分/总分（灰底=低于阈值）</div><div class="row">' + subjCellsHtml + '</div>'
     + '<h2>重点错题</h2><table><colgroup><col style="width:8%"><col style="width:14%"><col style="width:18%"><col style="width:30%"><col style="width:30%"></colgroup><thead><tr><th>题号</th><th>得分/总分</th><th>知识点</th><th>错因</th><th>提升办法</th></tr></thead><tbody>' + focusRows + '</tbody></table>'
-    + '<h2>AI 阅卷建议</h2><div class="advice">' + escHtml(advice || '（未生成）') + '</div>'
-    + '<h2>教师建议</h2><div class="lines"><div></div><div></div><div></div><div></div></div>'
+    + '<h2>阅卷建议</h2><div class="advice">' + escHtml(advice || '（未生成）') + '</div>'
     + '<div class="foot">文砚判 · 本次阅卷自动生成</div>'
     + '</body></html>';
 }

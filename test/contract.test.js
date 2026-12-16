@@ -2298,6 +2298,10 @@ t('考试分析卡导出：报告 HTML / 重点错题<80% / AI 不评字迹 / pr
     'function openExportPanel', 'function exportCardScopeGroups'].forEach((s) => {
     assert.ok(js.indexOf(s) >= 0, 'app.js 缺少导出实现：' + s);
   });
+  // 2.8.x 用户拍板：考试分析卡删去「教师建议」手写区，标题由「AI 阅卷建议」改为「阅卷建议」
+  assert.ok(js.indexOf('<h2>阅卷建议</h2>') >= 0, '分析卡标题应为「阅卷建议」');
+  assert.ok(js.indexOf('AI 阅卷建议') < 0, '分析卡标题不应再带「AI」字样');
+  assert.ok(js.indexOf('<h2>教师建议</h2>') < 0 && js.indexOf('.lines div') < 0, '分析卡教师建议手写区应已删去');
   assert.ok(js.indexOf('x.rate < 0.8') >= 0 && js.indexOf('.slice(0, 5)') >= 0,
     '重点错题应只取主观题、得分率<80%、按得分率升序最多 5 题');
   assert.ok(js.indexOf('r._category !== \'objective\'') >= 0, '重点错题应排除客观题（仅主观题）');

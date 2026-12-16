@@ -674,7 +674,7 @@
             <button class="btn btn-ghost btn-sm" id="btnExportCsv">导出 CSV</button>
             <button class="btn btn-ghost btn-sm" id="btnExportJson">导出 JSON</button>
             <button class="btn btn-ghost btn-sm" id="btnPrint">打印</button>
-            <button class="btn btn-ghost btn-sm" id="btnExportCards" title="把每位学生的得分分布、重点错题、AI 建议与教师建议排成 A4，导出 PDF">考试分析卡导出</button>
+            <button class="btn btn-ghost btn-sm" id="btnExportCards" title="把每位学生的得分分布、重点错题与阅卷建议排成 A4，导出 PDF">考试分析卡导出</button>
             <button class="btn btn-quiet btn-sm" id="btnEndOnetimeSession" hidden title="一次性阅卷：清空本次答卷与成绩，不保留缓存">结束并清空</button>
           </div>
         </div>
@@ -1222,12 +1222,12 @@
 
           <details class="set-group" id="grpAiDims" data-fold="aidims">
             <summary>
-              <span class="label-with-tip">AI 建议评价维度 <span class="info-tip" tabindex="0" role="note" data-tip="这些角度会喂给「整体教师建议 / 考试分析卡」的 AI 建议生成；只写学生确实存在问题的角度。字迹/书写类不会被 AI 采用（模型看不到手写图）。"></span></span>
+              <span class="label-with-tip">AI 建议评价维度 <span class="info-tip" tabindex="0" role="note" data-tip="这些角度会喂给「考试分析卡的阅卷建议」的 AI 建议生成；只写学生确实存在问题的角度。字迹/书写类不会被 AI 采用（模型看不到手写图）。"></span></span>
               <span class="set-sum" data-sum="aidims"></span>
             </summary>
             <div class="set-body">
           <div class="ai-dims-block">
-            <div class="ai-dims-head"><span class="label-with-tip">AI 建议评价维度（按科目） <span class="info-tip" tabindex="0" role="note" data-tip="这些角度会喂给"整体教师建议 / 考试分析卡"的 AI 建议生成；只写学生确实存在问题的角度。字迹/书写类不会被 AI 采用（模型看不到手写图）。"></span></span></div>
+            <div class="ai-dims-head"><span class="label-with-tip">AI 建议评价维度（按科目） <span class="info-tip" tabindex="0" role="note" data-tip="这些角度会喂给"考试分析卡的阅卷建议"的 AI 建议生成；只写学生确实存在问题的角度。字迹/书写类不会被 AI 采用（模型看不到手写图）。"></span></span></div>
             <label class="field">
               <span>科目</span>
               <select id="aiDimsSubject"></select>
@@ -1936,7 +1936,7 @@
           <button class="btn btn-ghost btn-sm" id="btnExportCardChooseDir">选择…</button>
         </div>
       </div>
-      <p class="muted" id="exportCardNote">桌面版每人一个 PDF 存到所选目录；浏览器版会打开打印窗口，请在其中"另存为 PDF"。建议文本沿用整体教师建议，科目维度可在「全局设置 → 统计口径 → AI 建议评价维度」调整。</p>
+      <p class="muted" id="exportCardNote">桌面版每人一个 PDF 存到所选目录；浏览器版会打开打印窗口，请在其中"另存为 PDF"。阅卷建议沿用整体建议管线，科目维度可在「全局设置 → 统计口径 → AI 建议评价维度」调整。</p>
       <div class="btn-row end">
         <button class="btn btn-next" id="btnExportCardGo">开始导出</button>
       </div>
