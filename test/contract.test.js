@@ -509,8 +509,11 @@ t('Excel 导出：班级成绩登记表（横向宽表）', () => {
     '按班级排序每班一块、各自带表头行');
   assert.ok(exc.indexOf('rowBreaks: classBreaks') >= 0 && exc.indexOf('classBreaks.push(classSheetRows.length)') >= 0,
     '班与班之间手动分页（一班一页）');
-  assert.ok(exc.indexOf('classColumns.push({ width:') >= 0 && exc.indexOf('const rowH = Math.max(10') >= 0,
+  assert.ok(exc.indexOf('classColumns.push({ width: cw })') >= 0 && exc.indexOf('const rowH = Math.max(10') >= 0,
     '列宽按内容估算、行高按班内人数压进一页高度');
+  assert.ok(exc.indexOf('if (ci === 0) cw = Math.min(cw, 4);') >= 0 && exc.indexOf('else if (ci === 1) cw = Math.min(cw, 7.5);') >= 0
+    && exc.indexOf('else if (ci <= 4) cw = Math.min(cw, 5);') >= 0 && exc.indexOf('else cw = Math.min(cw, 5.5);') >= 0,
+    '2.8.5 横向收缩：班级 4、姓名 7.5、小计 5、题号 ≤5.5（总宽落进可印宽）');
 });
 
 t('评分明细导出：无教师建议列 + 得分点明细按大题号分行', () => {
@@ -3551,8 +3554,9 @@ t('隐藏窗口必须能被唤醒，且首帧不来时强制显示', () => {
     'Windows 上需做一次 blur→focus 复位（社区验证过的做法）');
   assert.ok(mainSrc.indexOf('programmaticFocus = true') >= 0 && mainSrc.indexOf('if (!programmaticFocus) needsFocusFix = true') >= 0,
     '自己触发的 blur/focus 不能再次记账，否则可能自激循环');
-  assert.ok(mainSrc.indexOf("mainWindow.on('restore', giveWebFocus)") >= 0 && mainSrc.indexOf("mainWindow.on('show', giveWebFocus)") >= 0,
-    '从任务栏恢复 / 重新显示时同样要补交焦点');
+  assert.ok(/mainWindow\.on\('restore', \(\) => \{ needsFocusFix = false; logStartup\('window:restore'\); giveWebFocus\(\); \}\);/.test(mainSrc)
+    && mainSrc.indexOf("mainWindow.on('show', giveWebFocus)") >= 0,
+    '从任务栏恢复要补交焦点，但不得再做 blur→focus 复位（2.8.5「恢复又缩回去」的修复）');
   const dirAt = mainSrc.indexOf("ipcMain.handle('wenyan-report:choose-dir'");
   const dirPick = mainSrc.slice(dirAt, mainSrc.indexOf('r.filePaths[0]', dirAt));
   assert.ok(dirPick.indexOf('giveWebFocus()') >= 0, '选完目录的原生对话框关掉后要收回焦点');

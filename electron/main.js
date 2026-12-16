@@ -308,7 +308,10 @@ function createWindow(url) {
       setTimeout(() => { programmaticFocus = false; }, 100);
     }, 100);
   });
-  mainWindow.on('restore', giveWebFocus);
+  // 2.8.5：「最小化 → 点任务栏恢复」后不要做 focus 自愈的 blur→focus 复位。
+  // 最小化时的 blur 会把 needsFocusFix 记上；恢复后这轮 blur 会把前台交还给后面那个程序（如网页），
+  // 随后的 focus() 又可能被 Windows 前台锁拦下，表现就是「刚点开又缩回去」。
+  mainWindow.on('restore', () => { needsFocusFix = false; logStartup('window:restore'); giveWebFocus(); });
   mainWindow.on('show', giveWebFocus);
   mainWindow.on('resize', recomputeAutoZoom);
 

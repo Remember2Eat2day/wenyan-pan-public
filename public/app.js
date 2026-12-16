@@ -15670,7 +15670,14 @@ function exportExcel() {
   for (let ci = 0; ci < header.length; ci++) {
     let w = 0;
     for (const r of classPlain) w = Math.max(w, dispW(r[ci]));
-    classColumns.push({ width: Math.max(4, Math.min(28, Math.ceil(w + 2.5))) });
+    let cw = Math.max(4, Math.min(28, Math.ceil(w + 2.5)));
+    // 2.8.5 横向溢出修复（用户截图：18.2/19 被挤到第二页）：收缩班级/姓名与小计列、题号列封顶，
+    // 让总宽 ≈1048px 直接落进 0.25in 边距的 1074px 可印宽（fitToWidth 在部分表格软件不生效）。
+    if (ci === 0) cw = Math.min(cw, 4);
+    else if (ci === 1) cw = Math.min(cw, 7.5);
+    else if (ci <= 4) cw = Math.min(cw, 5);
+    else cw = Math.min(cw, 5.5);
+    classColumns.push({ width: cw });
   }
 
   const classGroups = [];
