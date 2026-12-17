@@ -31,6 +31,10 @@ const state = {
   module: 'grading',        // 当前主模块：grading | reference | assistant | settings
   // 每个带页签的主模块独立记住自己停留的页签（互不覆盖），switchModule 时恢复并按需渲染
   ui: { panes: { intake: 'gallery', grading: 'cards' } },
+  // 2.9.2：按考试阶段自动收放侧栏。
+  //   intakeAfterImport：本次会话（导入完成后 → 批改完成前）为 true；每次启动强制展开，不持久化。
+  //   assistantExpanded：助手拆出 ≥1 条待应用草稿后为 true，跨重启保持；整场批改完成后清零。
+  sidebarFlow: { intakeAfterImport: false, assistantExpanded: false },
   theme: 'auto',           // light | dark | auto
   accent: 'jade',    // 主题色：预设 key 或 #RRGGBB 自定义色，另支持 'auto'（跟随壁纸）
   // 桌布壁纸：img=压缩后的 JPEG dataURL；dim=压暗百分比 0–60；prevAccent=进入「跟随壁纸」前
@@ -868,6 +872,9 @@ function loadSettings() {
     }
     if (saved.reference) Object.assign(state.reference, saved.reference || {});
     if (saved.assistant) state.assistant = normalizeAssistantState(saved.assistant);
+    if (saved.sidebarFlow && typeof saved.sidebarFlow === 'object') {
+      state.sidebarFlow.assistantExpanded = saved.sidebarFlow.assistantExpanded === true;
+    }
     // 人工校正：跨重启保留。旧随机 group.id 键一并读回（不丢旧值），新写入统一用稳定键。
     if (saved.corrections) state.corrections = normalizeCorrections(saved.corrections);
     if (saved.theme) state.theme = saved.theme;
@@ -1115,6 +1122,7 @@ function saveSettings() {
       },
       reference: { ...state.reference },
       assistant: normalizeAssistantState(state.assistant),
+      sidebarFlow: { assistantExpanded: !!state.sidebarFlow.assistantExpanded },
       corrections: normalizeCorrections(state.corrections),
       // 人工阅卷看到哪一份了：下次开窗直接接上，不影响任何成绩。
       qmarkResume: state.qmarkResume && state.qmarkResume.key
@@ -2486,6 +2494,10 @@ function settingsGroupSummaries() {
     aidims: (setVal('#aiDimsSubject', '') || '未选科目') + ' · '
       + String(setVal('#aiDimsList', '') || '').split('\n').filter((s) => s.trim()).length + ' 项'
   };
+  const recogSet = !!(hostOf(setVal('#cfgRecogBaseUrl', '')) || setVal('#cfgRecogModel', ''));
+  out.multi = (recogSet ? '识别专用 已设' : '识别沿用主模型')
+    + ' · 按题 ' + (questionChannelActive() ? '开' : '关')
+    + ' · 重读 ' + (setVal('#cfgRereadThreshold', '0.5') || '0.5');
   const rules = questionChannelRules();
   const live = rules.filter((r) => r.qid && r.profileId).length;
   out.qch = questionChannelActive()
@@ -3594,7 +3606,84 @@ function bindInstallerUI() {
 /* ------------------------- 三页侧栏折叠（每页独立） ------------------------- */
 const SIDEBAR_SCOPES = ['intake', 'grading', 'assistant'];
 const sidebarKey = (scope) => 'answer-sheet-grader.sidebar.' + scope;
-const SIDEBAR_NAMES = { intake: '答题卡图像', grading: '题目与评分标准', assistant: '长期记忆与待应用结果' };
+const SIDEBAR_NAMES = { intake: '答卷导入设置', grading: '题目与评分标准', assistant: '长期记忆与待应用结果' };
+
+/** C 方案：收起态左缘竖标签的摘要（学段 · 学科 / 题数 / 总分）。 */
+function gradingSidebarSummaryParts() {
+  const g = state.grading || {};
+  const scope = [g.stage, g.subject].filter(Boolean).join(' · ') || '学段 / 学科未设';
+  const qs = Array.isArray(g.questions) ? g.questions : [];
+  const total = Math.round(qs.reduce((s, q) => s + (Number(q.points) || 0), 0) * 100) / 100;
+  return {
+    scope: scope, count: qs.length + '题', points: total + '分',
+    full: scope + ' ｜ ' + qs.length + ' 题 · ' + total + ' 分'
+  };
+}
+/** 2.9.2：按 scope 刷新收起态竖标签的数字、aria-label 与 hover 摘要（展开态只更新数字）。 */
+function updateSidebarSummary(scope) {
+  let text = '';
+  if (scope === 'grading') {
+    const p = gradingSidebarSummaryParts();
+    const count = document.getElementById('gradingTabCount');
+    if (count) count.textContent = p.count;
+    const points = document.getElementById('gradingTabPoints');
+    if (points) points.textContent = p.points;
+    text = p.full;
+  } else if (scope === 'intake') {
+    let n = 0;
+    try { n = typeof buildAllGroups === 'function' ? buildAllGroups().length : 0; } catch (e) { n = 0; }
+    const count = document.getElementById('intakeTabCount');
+    if (count) count.textContent = n + '份';
+    text = '已导 ' + n + ' 份';
+  } else if (scope === 'assistant') {
+    const n = (state.assistant && Array.isArray(state.assistant.drafts)) ? state.assistant.drafts.length : 0;
+    const count = document.getElementById('assistantTabDraftCount');
+    if (count) count.textContent = n + '条';
+    text = '待应用结果 ' + n + ' 条';
+  } else return;
+  const btn = document.querySelector('.sidebar-toggle[data-sidebar-toggle="' + scope + '"]');
+  if (!btn || btn.getAttribute('aria-expanded') !== 'false') return;
+  const name = SIDEBAR_NAMES[scope];
+  btn.setAttribute('aria-label', '展开' + name + '（' + text + '）');
+  btn.title = '展开侧边栏：' + name;
+  btn.dataset.tip = '展开「' + name + '」\n' + text + '\n点击竖条或 Ctrl+B 展开';
+}
+function updateGradingSidebarSummary() { updateSidebarSummary('grading'); }
+
+/** 「本次考试批改完成」的判定：整场阅卷空闲、至少有一份答题卡、全部组都已判完。 */
+function examGradingCompleteNow() {
+  if (state.runStage && state.runStage !== 'idle') return false;
+  if (typeof buildAllGroups !== 'function' || typeof isGroupDone !== 'function') return false;
+  const groups = buildAllGroups();
+  return groups.length > 0 && groups.every((g) => isGroupDone(g));
+}
+
+/** 完成批改：答卷导入设置恢复展开；阅卷助手恢复默认折叠。只设阶段标志与折叠态，不动成绩。 */
+function applyExamGradingCompleteIfNeeded() {
+  if (!examGradingCompleteNow()) return false;
+  const f = state.sidebarFlow;
+  const changed = f.intakeAfterImport || f.assistantExpanded;
+  f.intakeAfterImport = false;
+  f.assistantExpanded = false;
+  setSidebarCollapsed('intake', false);
+  setSidebarCollapsed('assistant', true);
+  if (changed) saveSettings();
+  return true;
+}
+
+/** 2.9.2：导入流程结束、文件进入列表后自动收起答卷导入设置（保持到本次考试批改完成）。 */
+function noteIntakeImportCompleted() {
+  state.sidebarFlow.intakeAfterImport = true;
+  setSidebarCollapsed('intake', true);
+}
+
+/** 2.9.2：助手这轮拆出 ≥1 条待应用草稿后，自动展开并保持到本次考试批改完成（跨重启由 settings 恢复）。 */
+function noteAssistantSplitCreated() {
+  state.sidebarFlow.assistantExpanded = true;
+  setSidebarCollapsed('assistant', false);
+  updateSidebarSummary('assistant');
+  saveSettings();
+}
 
 function setSidebarCollapsed(scope, collapsed, silent) {
   if (SIDEBAR_SCOPES.indexOf(scope) < 0) return;
@@ -3610,6 +3699,7 @@ function setSidebarCollapsed(scope, collapsed, silent) {
   btn.dataset.tip = next
     ? ('展开侧边栏，恢复「' + name + '」面板')
     : (scope === 'assistant' ? '收起侧边栏，扩大对话区' : '收起侧边栏，扩大右侧工作区');
+  updateSidebarSummary(scope);
   try { localStorage.setItem(sidebarKey(scope), next ? '1' : '0'); } catch (e) { /* noop */ }
   if (silent) return;
   // 侧栏宽度过渡结束后重算依赖容器宽度的视图（预览与两处画布）
@@ -3643,8 +3733,19 @@ function initSidebarToggles() {
   SIDEBAR_SCOPES.forEach((scope) => {
     const btn = document.querySelector('.sidebar-toggle[data-sidebar-toggle="' + scope + '"]');
     if (!btn) return;
-    let saved = '0';
-    try { saved = localStorage.getItem(sidebarKey(scope)) || '0'; } catch (e) { /* noop */ }
+    // 2.9.2 各模块启动默认：
+    //  - grading：默认收起；本地已有手动偏好（0/1）时沿用。
+    //  - intake：每次进入程序强制展开（覆盖上次的收起，优先级最高）。
+    //  - assistant：默认收起；只有本场拆分后按持久化的阶段标志恢复展开。
+    let saved;
+    if (scope === 'grading') {
+      saved = '1';
+      try { saved = localStorage.getItem(sidebarKey(scope)) || saved; } catch (e) { /* noop */ }
+    } else if (scope === 'assistant') {
+      saved = state.sidebarFlow.assistantExpanded ? '0' : '1';
+    } else {
+      saved = '0';
+    }
     setSidebarCollapsed(scope, saved === '1', true);
     btn.addEventListener('click', () => {
       const box = document.querySelector('.side-collapsible[data-side-scope="' + scope + '"]');
@@ -3657,6 +3758,7 @@ function initSidebarToggles() {
     btn.addEventListener('focus', () => showSidebarTip(btn));
     btn.addEventListener('blur', () => hideInfoTip(true));
   });
+  SIDEBAR_SCOPES.forEach((scope) => updateSidebarSummary(scope));
   bindSidebarGuide();
   bindSidebarShortcut();
 }
@@ -4074,6 +4176,7 @@ function renderScopeLockUi() {
   const stageField = $('#cfgStageField');
   const subjectField = $('#cfgSubjectField');
   if (!readout || !stageField || !subjectField) return;
+  updateGradingSidebarSummary();
   const locked = scopeLockActive();
   const editing = locked && state.scopeEditing;
   const hasScope = !!(String(state.grading.stage || '').trim() || String(state.grading.subject || '').trim());
@@ -4440,6 +4543,7 @@ function renderRules() {
   const box = $('#rulesBody');
   if (!box) return;
   renderQmarkEntry(); // 题目增删、改成人工判分，入口按钮上的题数与待给分份数都要跟着变
+  updateGradingSidebarSummary();
   const scrollTop = box.scrollTop;
   box.innerHTML = '';
   if (!state.grading.questions.length) {
@@ -5884,6 +5988,7 @@ function renderAssistant() {
   }
   const manage = $('#btnAssistantMemoryManage');
   if (manage) manage.textContent = '查看 / 管理（' + (state.assistant.memory.items || []).length + '）';
+  updateSidebarSummary('assistant');
   renderAssistantMessages();
   renderAssistantDrafts();
   syncAssistantGenerateButtonState();
@@ -6059,7 +6164,10 @@ async function assistantSend() {
     // 抢救掉的内容如实列出（1.2.28）：只在真有东西没接住时说话，正常回复不加噪音。
     if (losses.length) notes.push('这次有 ' + losses.length + ' 处没接住：' + losses.join('；'));
     assistantSetNotice(notes.length ? notes.join('；') + '。' : '', losses.length ? 'warn' : (notes.length ? 'ok' : ''));
-    if (created > 0) showNextHint('drafts');
+    if (created > 0) {
+      noteAssistantSplitCreated();
+      showNextHint('drafts');
+    }
     return data;
   } catch (e) {
     // 失败不伪装成助手发言：回滚本次用户消息，恢复输入（只恢复手打文字，附件仍在 chips 里），提供重试
@@ -6727,6 +6835,10 @@ function resetTaskScopedData() {
   window.WYDesk?.reset();syncRosterActive();
   destroyAllPdfDocs(); // 释放上一批 PDF 文档句柄，避免句柄/字节泄漏
   state.files = [];
+  // 2.9.2：新一场考试从默认阶段开始——答题卡导入后才会自动收起，助手回到默认折叠。
+  state.sidebarFlow.intakeAfterImport = false;
+  state.sidebarFlow.assistantExpanded = false;
+  setSidebarCollapsed('assistant', true, true);
   // 清空期间不再属于任何任务，避免延时写回把旧任务覆盖成空快照。
   state.currentTask = null;
   state.taskSnapshotReady = false;
@@ -6778,7 +6890,7 @@ function syncOnetimeSessionUI() {
   if (notice) {
     notice.hidden = !onetime;
     if (onetime) {
-      notice.textContent = '本次为一次性阅卷：答卷与成绩只在当前窗口保留，不写入归档。请在「评分结果」导出成绩，然后点「结束并清空」；直接关窗也会再次提醒。';
+      notice.textContent = '本次为一次性阅卷：答卷与成绩只在当前窗口保留，不写入归档。请在「评分结果」导出成绩，然后在「更多」菜单里点「结束并清空」；直接关窗也会再次提醒。';
     }
   }
 }
@@ -7080,7 +7192,10 @@ async function addFilesInner(fileList) {
     return;
   }
   // 导入成功后提示去识别题号：一次性 / 可恢复两种模式都要覆盖（原只在归档函数里触发，漏了一次性模式）
-  if (state.files.length) showNextHint('imported');
+  if (state.files.length) {
+    showNextHint('imported');
+    noteIntakeImportCompleted();
+  }
   if (state.importSessionMode === 'onetime') {
     // 一次性会话：不写任何归档、不建任务，但口径同样锁定，改它要走解锁确认。
     applyScopeLockAfterImport(importScope);
@@ -11292,6 +11407,7 @@ function renderSheetList() {
   box.innerHTML = '';
   syncQidDetectButtonState();
   $('#fileCounter').textContent = state.files.length + ' 张';
+  updateSidebarSummary('intake');
   const groups = buildAllGroups();
   const sheetCount = groups.length;
 
@@ -11384,30 +11500,49 @@ function renderSheetList() {
     meta.appendChild(sub);
 
     const tools = el('div', 'sheet-tools');
-    const reBtn = el('button', 'link-btn sheet-link sheet-regrade', '重新阅卷');
-    reBtn.title = '只重新识别并评分这一份答题卡，覆盖其旧成绩；其他答题卡不受影响（人工校正保留）';
-    reBtn.disabled = (state.runStage || 'idle') !== 'idle';
+    const prevRes = g.files.map((f) => f.result).find((r) => r && Array.isArray(r.items) && r.items.length);
+    const more = el('details', 'sheet-more');
+    const sum = el('summary', 'link-btn sheet-link sheet-more-btn', '⋯');
+    sum.title = '重阅这份答题卡';
+    sum.setAttribute('aria-label', (shownName || head.name || '') + ' 的重阅选项');
+    sum.addEventListener('click', (e) => e.stopPropagation());
+    sum.addEventListener('keydown', (e) => e.stopPropagation());
+    more.appendChild(sum);
+    const smenu = el('div', 'sheet-more-menu');
+    smenu.addEventListener('click', (e) => e.stopPropagation());
+    smenu.appendChild(el('div', 'sheet-more-title', '重阅这份答题卡'));
+    const busy = () => (state.runStage || 'idle') !== 'idle';
+    const reBtn = el('button', 'sheet-more-item sheet-regrade', '重新识别并判分');
+    reBtn.type = 'button';
+    reBtn.appendChild(el('small', null, '整份重跑，会重新调用模型'));
+    reBtn.title = '整份重新识别并评分，覆盖旧成绩；其他答题卡不受影响（人工校正保留）';
+    reBtn.disabled = busy();
     if (isLitePackage()) reBtn.title = LITE_NO_IMAGE_TIP + '，无法重新阅卷；成绩与导出不受影响';
     reBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      more.open = false;
       if (isLitePackage()) { toast(LITE_NO_IMAGE_TIP + '，无法重新阅卷；成绩与导出不受影响', 'warn'); return; }
-      if ((state.runStage || 'idle') !== 'idle') { toast('正在阅卷中，请等待结束或停止后再重阅', 'warn'); return; }
+      if (busy()) { toast('正在阅卷中，请等待结束或停止后再重阅', 'warn'); return; }
       runGrading(g.id);
     });
-    tools.appendChild(reBtn);
+    smenu.appendChild(reBtn);
     // 仅补判分（2.4.0）：有上一轮抄录才出现；只重发判分，不重烧视觉 token
-    const prevRes = g.files.map((f) => f.result).find((r) => r && Array.isArray(r.items) && r.items.length);
     if (prevRes) {
-      const gb = el('button', 'link-btn sheet-link sheet-gradeonly', '补判分');
+      const gb = el('button', 'sheet-more-item sheet-gradeonly', '只重新判分');
+      gb.type = 'button';
+      gb.appendChild(el('small', null, '沿用上一轮抄录，不重新识别'));
       gb.title = '仅重发判分：沿用上一轮抄录的作答原文，不再调用视觉识别；适合判分超时或失败的卷';
-      gb.disabled = (state.runStage || 'idle') !== 'idle';
+      gb.disabled = busy();
       gb.addEventListener('click', (e) => {
         e.stopPropagation();
-        if ((state.runStage || 'idle') !== 'idle') { toast('正在阅卷中，请等待结束或停止后再补判', 'warn'); return; }
+        more.open = false;
+        if (busy()) { toast('正在阅卷中，请等待结束或停止后再补判', 'warn'); return; }
         runGrading(g.id, { gradeOnly: true });
       });
-      tools.appendChild(gb);
+      smenu.appendChild(gb);
     }
+    more.appendChild(smenu);
+    tools.appendChild(more);
     meta.appendChild(tools);
 
     item.appendChild(meta);
@@ -15182,6 +15317,9 @@ async function runGrading(onlyGroupId, opts) {
     renderScores();
     renderStats();
     renderWeakness();
+    // 2.9.2：整场阅卷结束且全部答题卡已判完 → 答卷导入设置展开、阅卷助手回默认折叠。
+    // 暂停 / 中断 / 失败时仍会有未判完的组，examGradingCompleteNow() 为 false；单份重判不触发。
+    if (!single) applyExamGradingCompleteIfNeeded();
   }
 }
 
@@ -16377,6 +16515,16 @@ async function exportScoreDetail() {
 /* ------------------------- 初始化 ------------------------- */
 
 function bindEvents() {
+  // P0：点「更多 / 更多导出 / ⋯」菜单外或选中菜单项后收起（菜单外关闭；菜单内点按钮也关）
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.tm-item, .sheet-more-item')) {
+      const d = e.target.closest('details.toolbar-more, details.sheet-more');
+      if (d) d.open = false;
+    }
+    $$('details.toolbar-more[open], details.sheet-more[open]').forEach((d) => {
+      if (!d.contains(e.target)) d.open = false;
+    });
+  });
   const storageChip = $('#storageChip');
   if (storageChip) {
     storageChip.style.cursor = 'pointer';
@@ -16428,9 +16576,6 @@ function bindEvents() {
   $('#btnQuickEnter').addEventListener('click', () => enterQuickFromEntry());
   const tsbCancel = $('#tsbCancel');
   if (tsbCancel) tsbCancel.addEventListener('click', () => taskBarCancel());
-  $$('.panel-head[data-toggle]').forEach((h) => {
-    h.addEventListener('click', () => h.parentElement.classList.toggle('collapsed'));
-  });
   $$('.tabs .tab').forEach((t) => {
     t.addEventListener('click', () => {
       // 全局设置（1.3.2）没有 .workspace 容器，页签直接挂在模块下，这里回退到模块本身

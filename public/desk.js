@@ -362,9 +362,19 @@
       Object.entries(q.distribution).map(([v,n])=>v+' × '+n).join('，')]);
   }
   window.WYDesk={dialog,button,checkpoint,reset,persist,calibrate,stratify,source,details,regrade,desk,points};
-  $('#btnCalibration').after(button('复核与抽检',desk));
+  {
+    const runMoreExtra = document.getElementById('runMoreExtra');
+    if (runMoreExtra) {
+      const b = button('复核与抽检', desk); b.classList.add('tm-item'); runMoreExtra.appendChild(b);
+    } else $('#btnCalibration').after(button('复核与抽检',desk));
+  }
   $('#btnExportRules').after(button('评分点',points));
-  $('#btnExportExcel').after(button('综合分析与导出',analytics));
+  {
+    const scoreExportExtra = document.getElementById('scoreExportExtra');
+    if (scoreExportExtra) {
+      const b = button('综合分析与导出', analytics); b.classList.add('tm-item'); scoreExportExtra.appendChild(b);
+    } else $('#btnExportExcel').after(button('综合分析与导出',analytics));
+  }
   // 名册库（2.3.0）：按钮带 id 供 syncRosterBadges 更新「学生名册 · 三年三班」痕迹
   const rosterBtn=button('学生名册',()=>WYRoster.open());
   rosterBtn.id='btnRosterOpen';

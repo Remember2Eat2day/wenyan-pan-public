@@ -1865,12 +1865,13 @@ t('单份答题卡重新阅卷：只处理选中一份、旧成绩失败可恢�
   // 并发互斥：入口门禁 + 按钮禁用 + 单份结果落盘
   assert.ok(run.indexOf("if (state.runStage !== 'idle') return;") >= 0, 'runStage 门禁阻止并发阅卷');
   assert.ok(run.indexOf('scheduleArchiveSave();') >= 0, '单份结果结束即落盘（1.1.0 起整批也立即落盘续跑快照）');
-  assert.ok(js.indexOf("reBtn.disabled = (state.runStage || 'idle') !== 'idle';") >= 0, '阅卷进行中按钮禁用');
+  assert.ok(js.indexOf('reBtn.disabled = busy();') >= 0 && js.indexOf('gb.disabled = busy();') >= 0, '阅卷进行中按钮禁用');
   assert.ok(js.indexOf("runGrading(g.id)") >= 0, '按钮以组 id 调起单份阅卷');
   // 2.2.3：列表行＝份，重新阅卷直接挂在份上；并入/独立移到预览页条（按情境显示）
   assert.ok(js.indexOf('shown.forEach((g) => {') >= 0, '列表必须按份渲染行');
   assert.ok(js.indexOf('function sheetStatusOf(') >= 0, '份级状态需有统一判定');
-  assert.ok(js.indexOf("'link-btn sheet-link sheet-regrade', '重新阅卷'") >= 0, '重新阅卷按钮类名与文案');
+  assert.ok(js.indexOf("'sheet-more-item sheet-regrade', '重新识别并判分'") >= 0
+    && js.indexOf("'sheet-more-item sheet-gradeonly', '只重新判分'") >= 0, '行内重阅菜单两项的类名与文案');
   // 单份完成/进行中文案与 runSingle 复位
   assert.ok(js.indexOf('state.runSingle = single;') >= 0 && js.indexOf('state.runSingle = false;') >= 0, 'runSingle 置位与复位');
   assert.ok(js.indexOf('重新阅卷结束：') >= 0 && js.indexOf('重新阅卷进行中：') >= 0, '单份模式独立提示文案');
@@ -2703,8 +2704,8 @@ t('导航旁箭头与高亮、导入提示公共触发点齐备', () => {
   const createFn = js.slice(js.indexOf('async function createTaskFromImport('), js.indexOf('async function refreshArchiveTasks('));
   assert.ok(createFn.indexOf("showNextHint('imported')") < 0,
     '导入提示不能只在归档函数里触发（会漏一次性模式）');
-  assert.ok(js.indexOf("if (state.files.length) showNextHint('imported')") >= 0,
-    '导入提示需在两种模式的公共汇合点触发');
+  assert.ok(/if \(state\.files\.length\) \{\s*showNextHint\('imported'\);\s*noteIntakeImportCompleted\(\);\s*\}/.test(js),
+    '导入提示与导入后自动收起需在两种模式的公共汇合点触发');
 });
 
 console.log('\n[全部应用：全取消仍提示 + 同大题材料合并确认]');
@@ -2966,13 +2967,19 @@ t('便签标题用短名且默认按标注区域识别', () => {
 });
 
 console.log('\n[侧栏折叠竖栏 + 首启引导 1.2.20]');
-t('每页一枚贴住左卡右沿的抽屉把手：无锚点、无角标、无悬停浮出，引导复用便利贴', () => {
+t('三页抽屉把手收起态均为右 2/3 窄竖标签；展开态仍 14px 圆箭头', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
   assert.ok((html.match(/data-sidebar-toggle="/g) || []).length === 3, '恰好三页各一个折叠按钮');
-  // 把手收窄到 12px 后放不下 10px 竖排字，竖排面板名整条废弃；面板名改由 aria-label 承载
-  assert.ok(html.indexOf('sidebar-toggle-label') < 0 && css.indexOf('sidebar-toggle-label') < 0,
-    '竖排面板名应已删除');
-  ['答题卡图像', '题目与评分标准', '长期记忆与待应用结果'].forEach((name) => {
+  // 2.9.2：三个模块共用同款 32px 右 2/3 竖标签；各自显示自己的标题与摘要。
+  ['答卷导入设置', '题目与评分标准', '阅卷助手'].forEach((label) => {
+    assert.ok(html.indexOf('<span class="sidebar-toggle-label" aria-hidden="true">' + label + '</span>') >= 0,
+      '缺竖标签：' + label);
+  });
+  assert.ok(js.indexOf('function gradingSidebarSummaryParts()') >= 0 && js.indexOf('function updateSidebarSummary(scope)') >= 0
+    && css.indexOf('.sidebar-collapsed .sidebar-toggle {') >= 0 && css.indexOf('flex: 0 0 32px; width: 32px;') >= 0,
+    '三模块收起态须共用右 2/3 的 32px 竖标签样式');
+  assert.ok((html.match(/class="sidebar-toggle-label"/g) || []).length === 3, '三个模块的把手各带一个竖标签');
+  ['答卷导入设置', '题目与评分标准', '长期记忆与待应用结果'].forEach((name) => {
     assert.ok(html.indexOf('aria-label="收起侧边栏（' + name + '）"') >= 0, '折叠按钮 aria-label 缺少面板名：' + name);
   });
   ['sidebar-rail-anchor', 'sidebar-rail-badge', 'sidebar-toggle-btn', 'rail-hover'].forEach((dead) => {
@@ -2997,7 +3004,7 @@ t('每页一枚贴住左卡右沿的抽屉把手：无锚点、无角标、无�
     && guide.indexOf('next-hint sidebar-guide') >= 0 && /(^|\s)hidden(\s|>)/.test(guide),
     '引导卡唯一、复用便利贴、默认 hidden');
   assert.ok(html.indexOf('id="btnSidebarGuideOk"') >= 0, '引导卡有关闭按钮');
-  assert.ok(js.indexOf("SIDEBAR_NAMES = { intake: '答题卡图像', grading: '题目与评分标准', assistant: '长期记忆与待应用结果' }") >= 0,
+  assert.ok(js.indexOf("SIDEBAR_NAMES = { intake: '答卷导入设置', grading: '题目与评分标准', assistant: '长期记忆与待应用结果' }") >= 0,
     '三页面板名统一用于 aria / title / tip');
   assert.ok(js.indexOf("(next ? '展开侧边栏（' : '收起侧边栏（') + name + '）") >= 0,
     '折叠态同步 aria-label');
@@ -3357,8 +3364,8 @@ t('全局设置总览（1.3.2）：一级页签 + 二级折叠 + 当前值摘要
     '流程第 1 步应跳到接口页签');
   assert.ok(js.indexOf("applyPane('settings', 'api')") >= 0 && js.indexOf("grp.open = true") >= 0,
     '缺项定位须先切页签并展开所在组，否则聚焦到隐藏元素上');
-  // 二级折叠（2.8.x 教师向重排）：九组，每组一个摘要位；按题接入是高级卡内的嵌套子折叠
-  const folds = ['conn', 'grade', 'adv', 'qch', 'theme', 'zoom', 'installer', 'lines', 'aidims'];
+  // 二级折叠（P0 减法后）：十组，每组一个摘要位；按题接入/低置信度重读等收在「多模型与识别」里
+  const folds = ['conn', 'multi', 'grade', 'adv', 'qch', 'theme', 'zoom', 'installer', 'lines', 'aidims'];
   folds.forEach((f) => {
     assert.ok(html.indexOf('data-fold="' + f + '"') >= 0, '缺少折叠组 ' + f);
     assert.ok(html.indexOf('data-sum="' + f + '"') >= 0, '折叠组 ' + f + ' 缺当前值摘要位');
@@ -3367,11 +3374,11 @@ t('全局设置总览（1.3.2）：一级页签 + 二级折叠 + 当前值摘要
   assert.ok((html.match(/class="set-group( sub)?"/g) || []).length === folds.length, '折叠组数量应为 ' + folds.length);
   ['conn', 'grade', 'theme', 'lines'].forEach((f) => assert.ok(
     new RegExp('data-fold="' + f + '"[^>]*open').test(html), '组 ' + f + ' 应默认展开'));
-  ['adv', 'qch', 'zoom', 'installer', 'aidims'].forEach((f) => assert.ok(
+  ['multi', 'adv', 'qch', 'zoom', 'installer', 'aidims'].forEach((f) => assert.ok(
     !new RegExp('data-fold="' + f + '"[^>]*open').test(html), '组 ' + f + ' 应默认收起'));
   // 演示通道下「模型与调用」「文字识别」整组不适用
-  assert.ok(html.indexOf('data-demo-only') >= 0 && (html.match(/data-demo-only/g) || []).length === 2,
-    '应有且只有两组在演示通道下整组隐藏');
+  assert.ok(html.indexOf('data-demo-only') >= 0 && (html.match(/data-demo-only/g) || []).length === 3,
+    '应有且只有三组在演示通道下整组隐藏（多模型与识别 / 判分方式 / 高级）');
   assert.ok(js.indexOf("$$('[data-demo-only]').forEach((n) => { n.hidden = !isCustom })") >= 0,
     '演示通道须整组隐藏而不是留一个空壳');
   // 状态点：只挂在接口页签，只读现有测试结果，不额外发请求
@@ -3723,17 +3730,22 @@ t('思考强度：适配器、注入点、持久化、按题档全接线', () =>
   assert.ok(html.includes('id="cfgThinkLevel"') && html.includes('id="cfgThinkStyle"') && html.includes('id="thinkHint"'), '界面控件缺失');
   assert.ok(html.includes('<script src="/thinking.js"></script>'), '浏览器端须加载适配器');
 });
-t('接口设置三卡：模型名进连接卡、程序员项收高级、policy 锚点迁移', () => {
+t('接口设置四组：模型名进连接卡、多模型与识别折叠组、程序员项收高级、policy 锚点迁移', () => {
   assert.ok(html.indexOf('id="grpGrade"') >= 0 && html.indexOf('id="grpAdv"') >= 0, '新卡缺失');
   assert.ok(html.indexOf('id="grpModel"') < 0 && html.indexOf('id="grpRecog"') < 0, '旧分组应已移除');
-  const conn = html.slice(html.indexOf('id="grpConn"'), html.indexOf('id="grpGrade"'));
-  assert.ok(conn.indexOf('id="cfgModel"') >= 0 && conn.indexOf('id="channelProfileBar"') >= 0,
-    '模型名称与接入存档都必须在①连接卡内');
+  const conn = html.slice(html.indexOf('id="grpConn"'), html.indexOf('id="grpMulti"'));
+  assert.ok(conn.indexOf('id="cfgModel"') >= 0, '模型名称必须在①连接卡内');
+  assert.ok(conn.indexOf('id="channelProfileBar"') < 0, '接入存档已移入「多模型与识别」折叠组（P0 减法）');
   assert.ok(conn.indexOf('cfgExtraBody') < 0, '附加请求体必须移出连接卡');
+  const multi = html.slice(html.indexOf('id="grpMulti"'), html.indexOf('id="grpGrade"'));
+  assert.ok(multi.indexOf('id="channelProfileBar"') >= 0 && multi.indexOf('id="recogChannel"') >= 0
+    && multi.indexOf('id="qchFold"') >= 0 && multi.indexOf('id="cfgRereadThreshold"') >= 0,
+    '多模型与识别折叠组须收编接入存档/识别专用/按题接入/低置信度重读');
   const adv = html.slice(html.indexOf('id="grpAdv"'), html.indexOf('</section>', html.indexOf('id="grpAdv"')));
-  assert.ok(adv.indexOf('id="qchFold"') >= 0 && adv.indexOf('id="cfgAuthType"') >= 0 && adv.indexOf('id="cfgTemperature"') >= 0,
-    '高级卡须收编鉴权/生成参数/按题接入');
-  assert.ok(adv.indexOf('id="recogChannel"') >= 0, '识别专用接入应归高级卡（用户拍板）');
+  assert.ok(adv.indexOf('id="cfgAuthType"') >= 0 && adv.indexOf('id="cfgTemperature"') >= 0,
+    '高级卡须保留鉴权/生成参数');
+  assert.ok(adv.indexOf('id="qchFold"') < 0 && adv.indexOf('id="recogChannel"') < 0,
+    '按题接入与识别专用已移出高级卡（P0 减法：改收「多模型与识别」）');
   const grade = html.slice(html.indexOf('id="grpGrade"'), html.indexOf('id="grpAdv"'));
   assert.ok(grade.indexOf('id="recogChannel"') < 0, '判分方式卡不应再有识别专用接入');
   const pol = fs.readFileSync(path.join(ROOT, 'public', 'policy.js'), 'utf8');
@@ -4045,7 +4057,7 @@ t('画框重叠/笔迹贴边提示彻底移除（2.5.x）', () => {
   assert.ok(gr.includes('cleanIssue(it?.imageIssue)'), '历史结果存量文案在汇总处过滤');
   assert.ok(js.includes('function stripLegacyRegionNotes'), '恢复任务时存量迁移');
   assert.ok(js.includes('stripLegacyRegionNotes(state.files);'), '迁移挂在唯一恢复入口');
-  assert.ok(js.includes("sheet-gradeonly', '补判分'"), '行内补判分按钮类名与文案（2.4.0 断言迁移）');
+  assert.ok(js.includes("'sheet-more-item sheet-gradeonly', '只重新判分'"), '行内补判分按钮类名与文案（P0 减法后）');
 });
 t('默认超时 60s→120s（预设与兜底一致）', () => {
   const pre = fs.readFileSync(path.join(ROOT, 'src', 'presets.js'), 'utf8');
@@ -4230,6 +4242,65 @@ t('拆并语义与旧行内按钮一致：清结果清状态并全量重渲染',
       && seg.indexOf('renderSheetList();') >= 0 && seg.indexOf('renderPreview();') >= 0,
       '拆并后需作废该页结果并重渲染列表/预览');
   });
+});
+
+console.log('\n[2.9.2 侧栏阶段自动收放：答卷导入设置 / 阅卷助手]');
+t('三页竖标签都接上摘要；导入完成收起、助手拆分展开、批改完成各自恢复', () => {
+  // 改名：侧栏卡片标题 + 竖标签 + 三页 names 全部用「答卷导入设置」
+  assert.ok(html.indexOf('<h2>答卷导入设置</h2>') >= 0, 'intake 侧栏卡片标题应改为「答卷导入设置」');
+  assert.ok(html.indexOf('<span class="sidebar-toggle-label" aria-hidden="true">答卷导入设置</span>') >= 0
+    && html.indexOf('<span class="sidebar-toggle-label" aria-hidden="true">阅卷助手</span>') >= 0,
+    'intake / assistant 竖标签文案缺失');
+  assert.ok(html.indexOf('<span id="intakeTabCount">0份</span>') >= 0
+    && html.indexOf('<span id="assistantTabDraftCount">0条</span>') >= 0,
+    'intake「已导x份」/ assistant 草稿条数计数位缺失');
+  const assistantToggle = html.slice(html.indexOf('data-sidebar-toggle="assistant"'), html.indexOf('</button>', html.indexOf('data-sidebar-toggle="assistant"')));
+  const assistantCounts = assistantToggle.slice(assistantToggle.indexOf('sidebar-toggle-counts'));
+  assert.ok(assistantCounts.indexOf('待应用') >= 0 && assistantCounts.indexOf('记忆') < 0 && assistantCounts.indexOf('memory') < 0,
+    '助手折叠态不得再展示记忆数量，只保留待应用计数');
+  // 计数口径：intake 用分组后的份数（不是图片张数）；assistant 用 drafts 数量
+  assert.ok(js.indexOf("n = typeof buildAllGroups === 'function' ? buildAllGroups().length : 0") >= 0
+    && js.indexOf("count.textContent = n + '份'") >= 0 && js.indexOf("text = '已导 ' + n + ' 份'") >= 0,
+    'intake 竖标签份数须复用 buildAllGroups()（以 x 页一份计）');
+  assert.ok(js.indexOf("const n = (state.assistant && Array.isArray(state.assistant.drafts)) ? state.assistant.drafts.length : 0;") >= 0
+    && js.indexOf("text = '待应用结果 ' + n + ' 条'") >= 0, '助手竖标签待应用条数须取 drafts.length');
+  // 启动默认：intake 强制展开；assistant 默认收起且仅按阶段标志恢复展开；grading 沿用本地偏好
+  assert.ok(js.indexOf("if (scope === 'grading') {") >= 0
+    && js.indexOf('} else if (scope === \'assistant\') {\n      saved = state.sidebarFlow.assistantExpanded ? \'0\' : \'1\';') >= 0
+    && js.indexOf("} else {\n      saved = '0';\n    }") >= 0,
+    '启动默认：intake 强制展开、assistant 默认折叠并按阶段标志恢复');
+  assert.ok(js.indexOf('sidebarFlow: { intakeAfterImport: false, assistantExpanded: false }') >= 0
+    && js.indexOf('state.sidebarFlow.assistantExpanded = saved.sidebarFlow.assistantExpanded === true;') >= 0
+    && js.indexOf('sidebarFlow: { assistantExpanded: !!state.sidebarFlow.assistantExpanded },') >= 0,
+    'sidebaFlow 阶段标志需持久化 assistantExpanded，intakeAfterImport 仅本次会话');
+  // 触发：导入公共汇合点自动收起；助手 created>0 自动展开；整场阅卷 finally 非 single 时判批改完成
+  assert.ok(js.indexOf('noteIntakeImportCompleted();') >= 0
+    && js.indexOf("function noteIntakeImportCompleted() {\n  state.sidebarFlow.intakeAfterImport = true;\n  setSidebarCollapsed('intake', true);") >= 0,
+    '导入完成后须自动收起 intake（保持到本次考试批改完成）');
+  assert.ok(js.indexOf('noteAssistantSplitCreated();') >= 0
+    && js.indexOf("function noteAssistantSplitCreated() {\n  state.sidebarFlow.assistantExpanded = true;\n  setSidebarCollapsed('assistant', false);") >= 0,
+    '助手产出草稿后须自动展开 assistant');
+  assert.ok(js.indexOf('if (!single) applyExamGradingCompleteIfNeeded();') >= 0,
+    '整场阅卷 finally 需触发批改完成（单份重判不算）');
+  const completeFn = js.slice(js.indexOf('function examGradingCompleteNow()'), js.indexOf('function noteIntakeImportCompleted()'));
+  assert.ok(completeFn.indexOf('groups.every((g) => isGroupDone(g))') >= 0
+    && completeFn.indexOf("setSidebarCollapsed('intake', false);") >= 0
+    && completeFn.indexOf("setSidebarCollapsed('assistant', true);") >= 0
+    && completeFn.indexOf('f.assistantExpanded = false;') >= 0,
+    '批改完成后：intake 展开、assistant 折叠并清阶段标志');
+  assert.ok(/state\.sidebarFlow\.intakeAfterImport = false;\n  state\.sidebarFlow\.assistantExpanded = false;/ .test(js),
+    '新导入清空任务数据时须重置两个阶段标志');
+});
+
+console.log('\n[侧栏卡片标题折叠三角移除]');
+t('题目与评分标准 / 答卷导入设置 标题右侧的 chev 与点击折叠功能已移除', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(html.indexOf('data-toggle') < 0, '侧栏卡片标题不应再带 data-toggle 折叠功能');
+  assert.equal((html.match(/<\/h2>\s*<svg class="ico ico-btn chev"/g) || []).length, 0, '两张卡片标题右侧不应再有三角 chev');
+  assert.ok(js.indexOf(".panel-head[data-toggle]") < 0 && js.indexOf("classList.toggle('collapsed')") < 0,
+    '点击标题折叠卡片正文的 JS 绑定应已移除');
+  assert.ok(css.indexOf('.panel.collapsed') < 0 && css.indexOf('.panel-head .chev') < 0,
+    '作废的 .panel.collapsed / .panel-head .chev 样式应已移除');
 });
 
 console.log('\n通过 ' + passed + ' 项，失败 ' + failed + ' 项\n');

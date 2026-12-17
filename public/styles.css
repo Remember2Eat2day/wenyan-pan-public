@@ -77,6 +77,7 @@
   --fs-display: 28px;
   --fs-control: 13px;    /* 密集控件档（用户选定保留） */
   --fs-tag:     12px;    /* 密集标签档（用户选定保留） */
+  --fs-pill:    10px;    /* 左缘 32px 窄竖标签的计数专用：保证“100分”也不溢出，不用于正文 */
   --fs-brand:   22px;
   /* 旧令牌名 → 新档别名，值不变（--fs-micro 由 11px 抬到 12px 是唯一一次尺寸变化） */
   --fs-micro: var(--fs-caption);
@@ -479,10 +480,6 @@ code { font-family: var(--mono); background: var(--primary-soft); color: var(--p
    它们回到 1.4.2 的 flex 左右分布，顺带把下面两条 flex-wrap 规则重新激活。 */
 .assistant-memory-head, .assistant-drafts-head { display: flex; justify-content: space-between; }
 .panel-head h2 { font-size: var(--fs-body); display: flex; align-items: center; gap: 8px; }
-.panel-head .chev { color: var(--text-3); transition: transform .18s; font-size: var(--fs-caption); }
-.panel.collapsed .panel-head { border-bottom-color: var(--border); }
-.panel.collapsed .panel-body { display: none; }
-.panel.collapsed .chev { transform: rotate(-90deg); }
 .panel-body { padding: 11px 13px 12px; }
 
 /* ============ 表单 ============ */
@@ -4350,3 +4347,90 @@ body:not(.dark) .confirm-card {
 .preview-wrap.can-pan.panning { cursor: grabbing; }
 .preview-wrap.panning { user-select: none; }
 .preview-wrap img { user-select: none; -webkit-user-drag: none; }
+
+/* ============================================================
+   P0 减法：顶部动作收口 / 左栏默认折叠摘要 / 行内重阅收进「⋯」
+   ============================================================ */
+.toolbar-more { position: relative; display: inline-block; }
+.toolbar-more > summary { list-style: none; cursor: pointer; user-select: none; }
+.toolbar-more > summary::-webkit-details-marker { display: none; }
+.toolbar-more[open] > summary { color: var(--primary); }
+.toolbar-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; min-width: 236px; z-index: 90;
+  padding: 6px; background: var(--panel-2); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
+}
+.pane-head-tools .toolbar-more > .toolbar-menu { left: auto; right: 0; }
+.toolbar-menu .tm-title { padding: 4px 9px 2px; font-size: var(--fs-caption); color: var(--text-3); }
+.toolbar-menu .tm-item {
+  display: flex; width: 100%; align-items: center; justify-content: flex-start; text-align: left;
+  border: 0; background: transparent; color: var(--text); padding: 6px 9px;
+  border-radius: var(--radius-sm); font-size: var(--fs-caption); font-weight: var(--fw-medium); white-space: nowrap;
+}
+.toolbar-menu .tm-item:hover { background: var(--panel-2); }
+.toolbar-menu .tm-item:disabled { opacity: .5; }
+.toolbar-menu .tm-sep { height: 1px; margin: 5px 2px; background: var(--border); }
+.toolbar-menu .tm-item.tm-danger { color: var(--danger); }
+#runMoreExtra:empty, #scoreExportExtra:empty { display: none; }
+
+/* C 方案（定稿，推广到三模块）：收起后是一枚贴着左缘的竖标签——整颗 46px 竖胶囊切掉左侧 1/3，
+   只露右侧 32px：左侧直角贴边、无左圆弧/左边框，只有右上/右下大圆角。
+   箭头、竖排标题、计数都在这一张皮里居中；展开态各模块仍是原来的 14px 圆箭头。
+   标题长短不同、高度随内容自然变化：grading「题目与评分标准」、intake「答卷导入设置」、assistant「阅卷助手」。 */
+.sidebar-toggle .sidebar-toggle-label,
+.sidebar-toggle .sidebar-toggle-counts { display: none; }
+.sidebar-collapsed .sidebar-toggle {
+  flex: 0 0 32px; width: 32px; align-self: center; align-items: center;
+  gap: 6px; padding: 10px 0 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
+  border-left: 0;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  background: var(--primary-soft); color: var(--primary-hover);
+  box-shadow: 4px 0 12px rgba(0, 0, 0, .10);
+  transition: flex-basis .2s ease, width .2s ease, background .15s, color .15s, box-shadow .15s, border-color .15s;
+}
+.sidebar-collapsed .sidebar-toggle:hover {
+  background: var(--primary); color: var(--on-accent); border-color: var(--primary);
+  box-shadow: 4px 0 12px rgba(0, 0, 0, .10);
+}
+.sidebar-collapsed .sidebar-toggle:focus-visible {
+  background: var(--primary); color: var(--on-accent); border-color: var(--primary);
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+.sidebar-collapsed .sidebar-toggle .sidebar-toggle-icon {
+  width: 18px; height: 18px; border-radius: 50%;
+  background: transparent; box-shadow: none; color: inherit;
+  font-size: var(--fs-control); outline: 0;
+}
+.sidebar-collapsed .sidebar-toggle .sidebar-toggle-label {
+  display: block; flex: none; white-space: nowrap;
+  writing-mode: vertical-rl; text-orientation: upright; text-align: center; letter-spacing: .5px;
+  font-size: var(--fs-caption); font-weight: var(--fw-bold); line-height: 1.2; color: inherit;
+}
+.sidebar-collapsed .sidebar-toggle .sidebar-toggle-counts {
+  display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; text-align: center;
+  margin-top: 1px; padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+.sidebar-toggle .sidebar-toggle-counts span {
+  padding: 0; border: 0; background: transparent; color: inherit;
+  font-size: var(--fs-pill); font-weight: var(--fw-semibold); line-height: 1.25; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-tools .sheet-more { position: relative; margin-left: auto; }
+.sheet-more > summary { list-style: none; cursor: pointer; user-select: none; }
+.sheet-more > summary::-webkit-details-marker { display: none; }
+.sheet-more-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); width: 236px; z-index: 90; padding: 5px;
+  background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .16); text-align: left;
+}
+.sheet-more-menu .sheet-more-title { padding: 4px 8px 3px; font-size: var(--fs-caption); color: var(--text-3); }
+.sheet-more-menu .sheet-more-item {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text);
+  padding: 6px 8px; border-radius: var(--radius-sm); font-size: var(--fs-caption); cursor: pointer;
+}
+.sheet-more-menu .sheet-more-item:hover { background: var(--panel-2); }
+.sheet-more-menu .sheet-more-item:disabled { opacity: .5; cursor: default; }
+.sheet-more-menu .sheet-more-item small { display: block; margin-top: 1px; font-size: var(--fs-caption); font-weight: var(--fw-regular); color: var(--text-3); }

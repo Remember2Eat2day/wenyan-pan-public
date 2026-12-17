@@ -94,9 +94,8 @@
     <aside class="sidebar" id="intakeSidebar">
       <!-- 上传 -->
       <section class="panel" data-panel="upload">
-        <header class="panel-head" data-toggle>
-          <h2>答题卡图像</h2>
-          <svg class="ico ico-btn chev" aria-hidden="true"><use href="#i-chev"></use></svg>
+        <header class="panel-head">
+          <h2>答卷导入设置</h2>
         </header>
         <div class="panel-body">
           <div class="archive-box" id="archiveBox">
@@ -173,8 +172,12 @@
     </aside>
 
     <button class="sidebar-toggle" data-sidebar-toggle="intake" type="button"
-            aria-label="收起侧边栏（答题卡图像）" aria-expanded="true" title="收起侧边栏"
-            data-tip="收起侧边栏，扩大右侧工作区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span></button>
+            aria-label="收起侧边栏（答卷导入设置）" aria-expanded="true" title="收起侧边栏"
+            data-tip="收起侧边栏，扩大右侧工作区">
+      <span class="sidebar-toggle-icon" aria-hidden="true">‹</span>
+      <span class="sidebar-toggle-label" aria-hidden="true">答卷导入设置</span>
+      <span class="sidebar-toggle-counts" aria-hidden="true"><span>已导</span><span id="intakeTabCount">0份</span></span>
+    </button>
 
     <!-- ============ 右侧工作区 ============ -->
     <main class="workspace">
@@ -492,9 +495,8 @@
 
       <!-- 评分规则 -->
       <section class="panel" data-panel="rules">
-        <header class="panel-head" data-toggle>
+        <header class="panel-head">
           <h2>题目与评分标准 <span class="info-tip" tabindex="0" role="note" data-tip="每道题展开详细评分标准后，在一个输入框里写完评分细则；进阶写法如 tol=0.1、kw=甲|乙、re=^A[、.]，不确定可留空。"></span></h2>
-          <svg class="ico ico-btn chev" aria-hidden="true"><use href="#i-chev"></use></svg>
         </header>
         <div class="panel-body">
           <div class="row-2 subject-row">
@@ -563,7 +565,11 @@
 
     <button class="sidebar-toggle" data-sidebar-toggle="grading" type="button"
             aria-label="收起侧边栏（题目与评分标准）" aria-expanded="true" title="收起侧边栏"
-            data-tip="收起侧边栏，扩大右侧工作区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span></button>
+            data-tip="收起侧边栏，扩大右侧工作区">
+      <span class="sidebar-toggle-icon" aria-hidden="true">‹</span>
+      <span class="sidebar-toggle-label" aria-hidden="true">题目与评分标准</span>
+      <span class="sidebar-toggle-counts" aria-hidden="true"><span id="gradingTabCount">0 题</span><span id="gradingTabPoints">0 分</span></span>
+    </button>
 
     <!-- ============ 右侧工作区 ============ -->
     <main class="workspace">
@@ -574,11 +580,21 @@
           <span id="usageSummary" class="muted" aria-live="polite"></span>
           <button class="btn btn-primary btn-sm" id="btnQmarkOpen" hidden
                   title="这些题判分方式设为「人工判分」，不会发给模型；按份看裁好的作答图直接给分，给完自动并入总分与统计">人工阅卷</button>
-          <button class="btn btn-ghost btn-sm" id="btnCalibration" title="正式阅卷前，抽几份让 AI 和你各自盲改、对比逐题一致率（可选，不写成绩、不拦阅卷）">试判校准（可选）</button>
-          <button class="btn btn-ghost btn-sm" id="btnRestartGrading" hidden
-                  title="选择重判方式：只重新判分（复用已抄录文字，不重新识别）或重新识别并判分；旧成绩先存入修订记录">重新开始阅卷</button>
-          <button class="btn btn-secondary btn-sm" id="btnGradeOnly" hidden
-                  title="只重发判分请求，沿用上一轮抄录的作答原文，不调用视觉识别——适合判分超时或失败的卷，几秒补完">仅补判分</button>
+          <details class="toolbar-more" id="runMoreMenu">
+            <summary class="btn btn-ghost btn-sm" id="btnRunMore">更多 <svg class="ico ico-btn chev" aria-hidden="true"><use href="#i-chev"></use></svg></summary>
+            <div class="toolbar-menu run-more-menu" role="menu" aria-label="更多阅卷操作">
+              <div class="tm-title">质量工具</div>
+              <button class="btn btn-ghost btn-sm tm-item" id="btnCalibration" title="正式阅卷前，抽几份让 AI 和你各自盲改、对比逐题一致率（可选，不写成绩、不拦阅卷）">试判校准（可选）</button>
+              <button class="btn btn-ghost btn-sm tm-item" id="btnRestartGrading" hidden
+                      title="选择重判方式：只重新判分（复用已抄录文字，不重新识别）或重新识别并判分；旧成绩先存入修订记录">重新开始阅卷</button>
+              <div id="runMoreExtra"></div>
+              <button class="btn btn-secondary btn-sm tm-item" id="btnGradeOnly" hidden
+                      title="只重发判分请求，沿用上一轮抄录的作答原文，不调用视觉识别——适合判分超时或失败的卷，几秒补完">仅补判分</button>
+              <div class="tm-sep"></div>
+              <button class="btn btn-quiet btn-sm tm-item tm-danger" id="btnEndOnetimeSession" hidden
+                      title="一次性阅卷：清空本次答卷与成绩，不保留缓存">结束并清空</button>
+            </div>
+          </details>
         </div>
         <div class="channel-summary" id="channelSummary">
           <span class="badge" id="channelBadge">演示通道</span>
@@ -632,7 +648,7 @@
             <div class="notice warn lowconf-banner" id="lowConfBanner" hidden>
               <div class="lowconf-text">
                 <b id="lowConfTitle">低置信度答卷 0 份</b>
-                <span class="muted">有区域的识别置信度 &lt; <span id="lowConfThreshold">0.5</span> · 阈值在 ③ 高级设置 里改</span>
+                <span class="muted">有区域的识别置信度 &lt; <span id="lowConfThreshold">0.5</span> · 阈值在 设置 → 多模型与识别 里改</span>
               </div>
               <button type="button" class="btn btn-primary btn-sm" id="btnRereadLowConf">重阅低置信度答卷（0 份）</button>
             </div>
@@ -690,13 +706,19 @@
           <div class="pane-head-tools">
             <select id="scoreSheetSelect" class="mini-select" title="只切换左侧学生对应的评分结果，不影响「评阅情况」选中的答题卡"></select>
             <button class="btn btn-primary btn-sm" id="btnExportExcel">导出学生成绩 Excel</button>
-            <button class="btn btn-secondary btn-sm" id="btnExportScoreDetail">导出评分明细</button>
             <span class="wy-step-badge" id="adviceStepBadge" hidden role="status" aria-live="polite"></span>
-            <button class="btn btn-ghost btn-sm" id="btnExportCsv">导出 CSV</button>
-            <button class="btn btn-ghost btn-sm" id="btnExportJson">导出 JSON</button>
-            <button class="btn btn-ghost btn-sm" id="btnPrint">打印</button>
-            <button class="btn btn-ghost btn-sm" id="btnExportCards" title="把每位学生的得分分布、重点错题与阅卷建议排成 A4，导出 PDF">考试分析卡导出</button>
-            <button class="btn btn-quiet btn-sm" id="btnEndOnetimeSession" hidden title="一次性阅卷：清空本次答卷与成绩，不保留缓存">结束并清空</button>
+            <details class="toolbar-more" id="scoreExportMore">
+              <summary class="btn btn-ghost btn-sm">更多导出 <svg class="ico ico-btn chev" aria-hidden="true"><use href="#i-chev"></use></svg></summary>
+              <div class="toolbar-menu score-export-menu" role="menu" aria-label="更多导出">
+                <button class="btn btn-secondary btn-sm tm-item" id="btnExportScoreDetail">导出评分明细</button>
+                <div id="scoreExportExtra"></div>
+                <button class="btn btn-ghost btn-sm tm-item" id="btnExportCards" title="把每位学生的得分分布、重点错题与阅卷建议排成 A4，导出 PDF">考试分析卡导出</button>
+                <button class="btn btn-ghost btn-sm tm-item" id="btnPrint">打印</button>
+                <div class="tm-sep"></div>
+                <button class="btn btn-ghost btn-sm tm-item" id="btnExportCsv">导出 CSV</button>
+                <button class="btn btn-ghost btn-sm tm-item" id="btnExportJson">导出 JSON</button>
+              </div>
+            </details>
           </div>
         </div>
         <div class="notice" id="onetimeSessionNotice" hidden></div>
@@ -813,7 +835,11 @@
 
     <button class="sidebar-toggle" data-sidebar-toggle="assistant" type="button"
             aria-label="收起侧边栏（长期记忆与待应用结果）" aria-expanded="true" title="收起侧边栏"
-            data-tip="收起侧边栏，扩大对话区"><span class="sidebar-toggle-icon" aria-hidden="true">‹</span></button>
+            data-tip="收起侧边栏，扩大对话区">
+      <span class="sidebar-toggle-icon" aria-hidden="true">‹</span>
+      <span class="sidebar-toggle-label" aria-hidden="true">阅卷助手</span>
+      <span class="sidebar-toggle-counts" aria-hidden="true"><span>待应用</span><span id="assistantTabDraftCount">0条</span></span>
+    </button>
 
     <section class="panel assistant-chat-panel">
       <header class="panel-head assistant-chat-head">
@@ -886,32 +912,17 @@
           <h2>大模型接口接入 <span class="info-tip" id="channelHint" tabindex="0" role="note" data-tip="演示通道不发起外部请求；自定义接口会把图像发送至上述地址，请确认已开通视觉能力。"></span></h2>
         </header>
         <div class="panel-body">
-          <!-- 2.8.x 教师向重排：按任务流分三卡——①连接（首次配置最小闭环）②判分方式（常用行为开关）
-               ③高级设置（程序员词汇全下沉，非默认值在摘要行计数提醒）。字段 id 与逻辑零改动。 -->
+          <!-- 教师向重排：按任务流分组——连接（首次配置最小闭环）、多模型与识别、判分方式（常用行为开关）、
+               高级设置（手动高级/排障，非默认值在摘要行计数提醒）。不显示序号；字段 id 与逻辑零改动。 -->
           <details class="set-group" id="grpConn" data-fold="conn" open>
             <summary>
-              <span class="label-with-tip">① 连接（用哪个模型） <span class="info-tip" tabindex="0" role="note" data-tip="填三个框再点「测试连接」就算配好了。改完任一项建议重新测一次；测试结果只影响这一行小圆点，不会拦住阅卷。多套接口可用下方「接入存档」随时切换。"></span></span>
+              <span class="label-with-tip">连接（用哪个模型） <span class="info-tip" tabindex="0" role="note" data-tip="填三个框再点「测试连接」就算配好了。改完任一项建议重新测一次；测试结果只影响这一行小圆点，不会拦住阅卷。多套接口可用「多模型与识别」里的接入存档随时切换。"></span></span>
               <span class="set-sum" data-sum="conn"></span>
             </summary>
             <div class="set-body">
           <div class="seg" id="channelSeg">
             <button class="seg-btn active" data-channel="demo">演示通道（离线）</button>
             <button class="seg-btn" data-channel="custom">自定义接口</button>
-          </div>
-          <div class="channel-profile" id="channelProfileBar">
-            <label class="field">
-              <span><span class="label-with-tip">接入存档 <span class="info-tip" tabindex="0" role="note" data-tip="把整套接口配置（地址、模型名、附加请求体参数、判分模式等）存成名字，随时一键切换。切换后会自动测一次连接；失败只提示，不影响你已经判出的成绩。"></span></span></span>
-              <select id="channelProfileSelect"></select>
-            </label>
-            <label class="field">
-              <span>存档名</span>
-              <input type="text" id="channelProfileName" maxlength="24" placeholder="存档名，如：本地模型 / 云端备用" autocomplete="off" />
-            </label>
-            <div class="channel-profile-actions">
-              <button type="button" class="btn btn-ghost btn-sm" id="btnProfileSaveAs">另存为</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="btnProfileUpdate" hidden>更新</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="btnProfileDelete" hidden>删除</button>
-            </div>
           </div>
           <div id="customFields" class="hidden">
             <label class="field">
@@ -939,9 +950,82 @@
             </div>
           </details>
 
+          <details class="set-group" id="grpMulti" data-fold="multi" data-demo-only>
+            <summary>
+              <span class="label-with-tip">多模型与识别 <span class="info-tip" tabindex="0" role="note" data-tip="接入存档、识别专用接入、自建模型兼容模式、按题指定接入、低置信度重读都收在这一组；不展开不影响任何默认行为。"></span></span>
+              <span class="set-sum" data-sum="multi"></span>
+            </summary>
+            <div class="set-body">
+<div class="channel-profile" id="channelProfileBar">
+            <label class="field">
+              <span><span class="label-with-tip">接入存档 <span class="info-tip" tabindex="0" role="note" data-tip="把整套接口配置（地址、模型名、附加请求体参数、判分模式等）存成名字，随时一键切换。切换后会自动测一次连接；失败只提示，不影响你已经判出的成绩。"></span></span></span>
+              <select id="channelProfileSelect"></select>
+            </label>
+            <label class="field">
+              <span>存档名</span>
+              <input type="text" id="channelProfileName" maxlength="24" placeholder="存档名，如：本地模型 / 云端备用" autocomplete="off" />
+            </label>
+            <div class="channel-profile-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="btnProfileSaveAs">另存为</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnProfileUpdate" hidden>更新</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnProfileDelete" hidden>删除</button>
+            </div>
+          </div>
+
+<div class="recog-channel" id="recogChannel">
+              <div class="recog-channel-head"><span class="label-with-tip">识别专用接入（可选） <span class="info-tip" tabindex="0" role="note" data-tip="只作用于「文字识别 / 抄录」这一步，可用另一家厂商的接口与模型；判分、扣分、助手仍用主模型。三项全部留空则识别沿用主通道。单次调用模式下无法单独换模型。点「测试连接」会同时检测两条通道。"></span></span></div>
+              <label class="field">
+                <span>识别接口地址 Base URL（留空沿用主通道）</span>
+                <input type="text" id="cfgRecogBaseUrl" placeholder="留空＝用上方主接口" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span>识别 API Key（留空沿用主通道）</span>
+                <input type="password" id="cfgRecogApiKey" placeholder="留空＝用上方 Key" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field">
+                <span>识别模型名称（留空沿用主模型）</span>
+                <input type="text" id="cfgRecogModel" placeholder="例如用于 OCR 更强的视觉模型" autocomplete="off" />
+              </label>
+            <small id="recogChannelHint" class="field-hint">未设置：识别沿用主通道模型。</small>
+          </div>
+
+<h5 class="adv-h">速度与兼容</h5>
+            <label class="field field-check">
+              <input type="checkbox" id="cfgRecogCompat" />
+              <span><span class="label-with-tip">自建模型兼容模式（逐区域单图抄录） <span class="info-tip" tabindex="0" role="note" data-tip="给自建 / 小参数视觉模型准备的兼容路径，默认关闭。开启后仅在「答题区域」模式下生效：每圈一块区域就单独请求一次、一次只发 1 张图，并且不要求模型返回 JSON，只要它把学生手写的字抄成纯文本，题号归位仍按你的圈定标注走。适合那种单图认字没问题、但一次发多张图就会把区域序号搞混的模型。代价是请求次数变多、耗时变长，可用上方「并发数」加速；本地 OCR 引擎不受此项影响。"></span></span></span>
+            </label>
+            <small id="recogCompatHint" class="field-hint">关闭：按常规方式识别（一批最多 8 张区域图，要求模型返回 JSON）。若你的自建模型出现「只识别出一个区域」「区域内容串到别的题」，开启此项再试。</small>
+
+<h5 class="adv-h">按题指定接入</h5>
+            <details class="set-group sub" id="qchFold" data-fold="qch">
+              <summary>
+                <span class="label-with-tip">按题号指定判分接入 <span class="info-tip" tabindex="0" role="note" data-tip="默认关闭，不开启时所有题目都由主模型判分。开启后，可把某道题单独交给「接入存档」里的另一个模型判分，适用于主观题想让更强的模型来判、客观题仍用快模型的场景。题号写「16」覆盖第 16 题的所有小问，写「16（2）」只覆盖这一小问。指定的接入连不通时该题自动回到主通道判分，不会拦分。「调用模式」为单次调用时本功能不生效。"></span></span>
+                <span class="set-sum" data-sum="qch"></span>
+              </summary>
+              <div class="qch-body">
+                <label class="field field-check">
+                  <input type="checkbox" id="qchEnabled" />
+                  <span>启用按题号指定判分接入</span>
+                </label>
+                <div class="qch-rules" id="qchRules"></div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnQchAdd">添加一条</button>
+                </div>
+                <div class="notice" id="qchNotice" hidden></div>
+              </div>
+            </details>
+
+<h5 class="adv-h">低置信度重读</h5>
+          <div class="row-2">
+            <label class="field"><span>低置信度重读阈值</span><input type="number" id="cfgRereadThreshold" step="0.05" min="0" max="1" /></label>
+            <label class="field field-check"><input type="checkbox" id="cfgRereadAuto" /><span>自动重读低置信度区域</span></label>
+          </div>
+          <small class="field-hint" id="rereadHint">识别置信度低于这个值时，自动用增强图再读一次（每卷最多 8 块，默认 0.5）；关掉勾选则不自动重读，仍可在答题卡列表里手动重阅。</small>
+            </div>
+          </details>
           <details class="set-group" id="grpGrade" data-fold="grade" data-demo-only open>
             <summary>
-              <span class="label-with-tip">② 判分方式（常用选项） <span class="info-tip" tabindex="0" role="note" data-tip="怎么判、判多快。调用模式：两段更稳，单次更快但按题指定接入失效。思考强度：模型先想再判，难题更准但更慢（默认跟随模型自身）。文字识别：把学生手写抄成文字这一步由谁做，判分始终用主模型。"></span></span>
+              <span class="label-with-tip">判分方式（常用选项） <span class="info-tip" tabindex="0" role="note" data-tip="怎么判、判多快。调用模式：两段更稳，单次更快但按题指定接入失效。思考强度：模型先想再判，难题更准但更慢（默认跟随模型自身）。文字识别：把学生手写抄成文字这一步由谁做，判分始终用主模型。"></span></span>
               <span class="set-sum" data-sum="grade"></span>
             </summary>
             <div class="set-body">
@@ -988,13 +1072,13 @@
               </label>
             </div>
             <small id="thinkHint" class="field-hint">跟随模型默认：不额外发送任何思考参数。</small>
-            <!-- 识别专用接入按用户意见挪入「③ 高级设置 · 速度与兼容」：多数老师用不到第二条通道 -->
+            <!-- 识别专用接入/兼容模式等收在「多模型与识别」折叠组：多数老师用不到第二条通道 -->
             </div>
           </details>
 
           <details class="set-group" id="grpAdv" data-fold="adv" data-demo-only>
             <summary>
-              <span class="label-with-tip">③ 高级设置（一般不用改） <span class="info-tip" tabindex="0" role="note" data-tip="鉴权、原始 JSON 参数、温度、超时这些程序员选项都收在这里，全部有合理默认值。改过任何一项，这一行会显示「已自定义 N 项」，防止以后想不起来改过什么。"></span></span>
+              <span class="label-with-tip">高级设置 · 手动高级（排障） <span class="info-tip" tabindex="0" role="note" data-tip="排障用：鉴权、完整接口地址、附加请求头/体、温度、超时、重试、并发。平时不用改；改过任何一项会在摘要行显示「已自定义 N 项」。"></span></span>
               <span class="set-sum" data-sum="adv"></span>
             </summary>
             <div class="set-body">
@@ -1034,52 +1118,7 @@
               <label class="field"><span>并发数</span><input type="number" id="cfgConcurrency" step="1" min="1" max="8" /></label>
               <span></span>
             </div>
-            <h5 class="adv-h">速度与兼容</h5>
-            <label class="field field-check">
-              <input type="checkbox" id="cfgRecogCompat" />
-              <span><span class="label-with-tip">自建模型兼容模式（逐区域单图抄录） <span class="info-tip" tabindex="0" role="note" data-tip="给自建 / 小参数视觉模型准备的兼容路径，默认关闭。开启后仅在「答题区域」模式下生效：每圈一块区域就单独请求一次、一次只发 1 张图，并且不要求模型返回 JSON，只要它把学生手写的字抄成纯文本，题号归位仍按你的圈定标注走。适合那种单图认字没问题、但一次发多张图就会把区域序号搞混的模型。代价是请求次数变多、耗时变长，可用上方「并发数」加速；本地 OCR 引擎不受此项影响。"></span></span></span>
-            </label>
-            <small id="recogCompatHint" class="field-hint">关闭：按常规方式识别（一批最多 8 张区域图，要求模型返回 JSON）。若你的自建模型出现「只识别出一个区域」「区域内容串到别的题」，开启此项再试。</small>
-            <div class="recog-channel" id="recogChannel">
-              <div class="recog-channel-head"><span class="label-with-tip">识别专用接入（可选） <span class="info-tip" tabindex="0" role="note" data-tip="只作用于「文字识别 / 抄录」这一步，可用另一家厂商的接口与模型；判分、扣分、助手仍用主模型。三项全部留空则识别沿用主通道。单次调用模式下无法单独换模型。点「测试连接」会同时检测两条通道。"></span></span></div>
-              <label class="field">
-                <span>识别接口地址 Base URL（留空沿用主通道）</span>
-                <input type="text" id="cfgRecogBaseUrl" placeholder="留空＝用上方主接口" autocomplete="off" />
-              </label>
-              <label class="field">
-                <span>识别 API Key（留空沿用主通道）</span>
-                <input type="password" id="cfgRecogApiKey" placeholder="留空＝用上方 Key" autocomplete="off" spellcheck="false" />
-              </label>
-              <label class="field">
-                <span>识别模型名称（留空沿用主模型）</span>
-                <input type="text" id="cfgRecogModel" placeholder="例如用于 OCR 更强的视觉模型" autocomplete="off" />
-              </label>
-            <small id="recogChannelHint" class="field-hint">未设置：识别沿用主通道模型。</small>
-          </div>
-          <h5 class="adv-h">低置信度重读</h5>
-          <div class="row-2">
-            <label class="field"><span>低置信度重读阈值</span><input type="number" id="cfgRereadThreshold" step="0.05" min="0" max="1" /></label>
-            <label class="field field-check"><input type="checkbox" id="cfgRereadAuto" /><span>自动重读低置信度区域</span></label>
-          </div>
-          <small class="field-hint" id="rereadHint">识别置信度低于这个值时，自动用增强图再读一次（每卷最多 8 块，默认 0.5）；关掉勾选则不自动重读，仍可在答题卡列表里手动重阅。</small>
-          <h5 class="adv-h">按题指定接入</h5>
-            <details class="set-group sub" id="qchFold" data-fold="qch">
-              <summary>
-                <span class="label-with-tip">按题号指定判分接入 <span class="info-tip" tabindex="0" role="note" data-tip="默认关闭，不开启时所有题目都由主模型判分。开启后，可把某道题单独交给「接入存档」里的另一个模型判分，适用于主观题想让更强的模型来判、客观题仍用快模型的场景。题号写「16」覆盖第 16 题的所有小问，写「16（2）」只覆盖这一小问。指定的接入连不通时该题自动回到主通道判分，不会拦分。「调用模式」为单次调用时本功能不生效。"></span></span>
-                <span class="set-sum" data-sum="qch"></span>
-              </summary>
-              <div class="qch-body">
-                <label class="field field-check">
-                  <input type="checkbox" id="qchEnabled" />
-                  <span>启用按题号指定判分接入</span>
-                </label>
-                <div class="qch-rules" id="qchRules"></div>
-                <div class="btn-row">
-                  <button type="button" class="btn btn-ghost btn-sm" id="btnQchAdd">添加一条</button>
-                </div>
-                <div class="notice" id="qchNotice" hidden></div>
-              </div>
-            </details>
+            
             </div>
           </details>
         </div>
